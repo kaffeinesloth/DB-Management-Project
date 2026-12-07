@@ -47,7 +47,7 @@ Related rules the reports must respect:
 ### SQL — new file `sql/06_reports.sql` (idempotent, `CREATE OR ALTER`)
 - `fn_BaoCao_QuaHan(@AsOf)` (inline TVF) — R1: reader, contact, book, borrow date, due date, days overdue, fine as of `@AsOf`.
 - `fn_TanSuat_SuDung(@TuNgay, @DenNgay)` (inline TVF) — R2: per title borrow count, distinct readers, copies owned, rank; titles with 0 included.
-- `sp_ThongKe_TheoKy(@Nam, @Thang = NULL, @Quy = NULL)` — summary for a month or quarter: loans, books lent, returned, returned late, fines, overdue at period end.
+- `sp_ThongKe_TheoKy(@TuNgay, @DenNgay)` (was `@Nam/@Thang/@Quy` until Dec 2026) — summary for any date range: loans, books lent, returned, returned late, fines, overdue at period end.
 - Optional R3 `fn_Sach_KhongMuon(@TuNgay, @DenNgay)` — titles/copies never borrowed in the period (annual weeding list).
 - Optional R4 — damaged copies (`TINHTRANG = 0`).
 - `library_app_role` already has `SELECT` on schema dbo; add `GRANT EXECUTE ON SCHEMA::dbo` for the procedure.
@@ -67,9 +67,14 @@ Charts, PDF/Excel export, emailing notices, fine payment tracking (spec has no f
 3. Overdue days and fines count up to the report date: end of the period, or today if the period is still running.
 
 ## 6. Delivered
-- `sql/06_reports.sql`: `fn_BaoCao_QuaHan`, `fn_BaoCao_TanSuat`, `fn_BaoCao_SachCanXemXet`, `sp_ThongKe_TheoKy`, `GRANT EXECUTE` for the app role. Run by `docker/init-database.sh` after `03`.
-- `sql/05_verify_database.sql`: checks the four objects exist. `sql/99_smoke_test.sql`: fixed-date checks for every report.
-- `reports/report_actions.py`, `reports/report_screen.py`: four tabs, month/quarter/year picker, CSV export.
+- `sql/06_reports.sql`: helper TVFs `fn_BaoCao_QuaHan`, `fn_BaoCao_TanSuat`, `fn_BaoCao_SachCanXemXet`, and the stored procedures the app calls: `sp_BaoCao_TongQuan`, `sp_BaoCao_QuaHan @NgayBaoCao`, `sp_BaoCao_TanSuat @TuNgay, @DenNgay`, `sp_BaoCao_SachCanXemXet @TuNgay, @DenNgay`, `sp_ThongKe_TheoKy @TuNgay, @DenNgay`, plus `GRANT EXECUTE` for `library_app_role` and `THUTHU`. Run by `docker/init-database.sh` after `03`; every procedure can also be run directly in SSMS (examples in the file header).
+- `sql/05_verify_database.sql`: checks all report objects exist. `sql/99_smoke_test.sql`: fixed-date checks for every report, procedure vs function row counts, DATE column types, errors 50300/50301.
+- `reports/report_actions.py`: only `EXEC` calls (no raw SQL); `DateRange`, `parse_date`, shared `format_value`. `reports/report_screen.py`: four tabs, "Từ ngày / Đến ngày" (dd/mm/yyyy) with Tháng/Quý/Năm quick fill, CSV export and print.
+
+### 6a. Lecturer feedback, 04/12/2026
+1. Report period is now a free range dd/mm/yyyy → dd/mm/yyyy; month/quarter/year only pre-fills the two dates.
+2. Date/format mismatch fixed: procedures return loan dates as `DATE` (no time), Python maps columns by name (not position), and screen, CSV and print share one `format_value` (dates `dd/mm/yyyy`, fines `20.000`, ISO strings from the legacy ODBC driver are converted).
+3. All report SQL lives in SQL Server stored procedures (`06_reports.sql`, runnable in SSMS); Python sends only `EXEC`.
 
 ## 7. Known unrelated issue
 `05_verify_database.sql` fails on the current Docker DB because an SSMS `sysdiagrams` table (created 2026-10-22) makes 12 user tables instead of 11.

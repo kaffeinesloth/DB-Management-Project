@@ -226,6 +226,10 @@ IF OBJECT_ID(N'dbo.fn_BaoCao_QuaHan', N'IF') IS NULL
    OR OBJECT_ID(N'dbo.fn_BaoCao_TanSuat', N'IF') IS NULL
    OR OBJECT_ID(N'dbo.fn_BaoCao_SachCanXemXet', N'IF') IS NULL
    OR OBJECT_ID(N'dbo.sp_ThongKe_TheoKy', N'P') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCao_TongQuan', N'P') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCao_QuaHan', N'P') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCao_TanSuat', N'P') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCao_SachCanXemXet', N'P') IS NULL
 BEGIN
     ;THROW 50108, 'A reports-and-statistics object is missing. Run 06_reports.sql.', 1;
 END;

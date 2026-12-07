@@ -27,8 +27,6 @@ CITY = "TP. Hồ Chí Minh"
 
 # Cột không đưa lên bản in (rộng, ít giá trị khi in giấy).
 HIDDEN_ON_PAPER = {"EMAILDG"}
-# Cột tiền: canh phải, định dạng 1.000 đ.
-MONEY_KEYS = {"TIENPHAT"}
 NUMBER_KEYS = {"SOBANSAO", "SOLUOTMUON", "SODOCGIA", "SONGAYQUAHAN", "XEPHANG", "TIENPHAT"}
 
 
@@ -37,30 +35,22 @@ def vietnamese_date_line(day: date, city: str = CITY) -> str:
     return f"{city}, ngày {day.day:02d} tháng {day.month:02d} năm {day.year}"
 
 
-def _esc(value: Any) -> str:
-    return html.escape(format_value(value))
+def _esc(value: Any, key: str | None = None) -> str:
+    return html.escape(format_value(value, key))
 
 
 def _money(value: Any) -> str:
-    return f"{int(value or 0):,}".replace(",", ".")
+    return format_value(int(value or 0), "TIENPHAT")
 
 
 def _cell(key: str, value: Any) -> str:
-    if key == "GIATRI":  # bảng thống kê tổng hợp: giá trị hỗn hợp, canh phải đồng nhất
-        if isinstance(value, (date, datetime)):
-            text = f"{value:%d/%m/%Y}"
-        elif isinstance(value, int) and not isinstance(value, bool):
-            text = _money(value)
-        else:
-            text = _esc(value)
+    """Mọi giá trị đều đi qua format_value để bản in khớp màn hình và CSV."""
+    text = _esc(value, key)
+    if key == "GIATRI" or key in NUMBER_KEYS:
         return f'<td class="num">{text}</td>'
-    if key in MONEY_KEYS:
-        return f'<td class="num">{_money(value)}</td>'
-    if key in NUMBER_KEYS:
-        return f'<td class="num">{_esc(value)}</td>'
     if isinstance(value, (date, datetime)):
-        return f'<td class="center">{value:%d/%m/%Y}</td>'  # bản in chỉ cần ngày
-    return f"<td>{_esc(value)}</td>"
+        return f'<td class="center">{text}</td>'
+    return f"<td>{text}</td>"
 
 
 def _visible(result: ReportResult) -> list[int]:
