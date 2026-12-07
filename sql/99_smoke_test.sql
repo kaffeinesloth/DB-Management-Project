@@ -218,13 +218,13 @@ END;
 
 DECLARE @Summary TABLE
 (
-    KY NVARCHAR(20), TUNGAY DATE, DENNGAY DATE, NGAYCHOT DATE,
+    KY NVARCHAR(30), TUNGAY DATE, DENNGAY DATE, NGAYCHOT DATE,
     SOPHIEUMUON INT, SOLUOTMUON INT, SODOCGIAMUON INT, SOLUOTTRA INT,
     SOLUOTTRATRE INT, TIENPHATTRATRE BIGINT, SOSACHQUAHAN_CUOIKY INT,
     SODOCGIAQUAHAN_CUOIKY INT, TIENPHATQUAHAN_CUOIKY BIGINT
 );
 
-INSERT INTO @Summary EXEC dbo.sp_ThongKe_TheoKy @Nam = 2026, @Quy = 3;
+INSERT INTO @Summary EXEC dbo.sp_ThongKe_TheoKy @TuNgay = '2026-07-01', @DenNgay = '2026-09-30';
 
 IF NOT EXISTS
 (
@@ -239,11 +239,77 @@ BEGIN
 END;
 
 BEGIN TRY
-    EXEC dbo.sp_ThongKe_TheoKy @Nam = 2026, @Thang = 1, @Quy = 1;
-    ;THROW 50214, 'The period summary accepted both a month and a quarter.', 1;
+    EXEC dbo.sp_ThongKe_TheoKy @TuNgay = '2026-10-01', @DenNgay = '2026-09-30';
+    ;THROW 50214, 'The period summary accepted a start date after the end date.', 1;
 END TRY
 BEGIN CATCH
     IF ERROR_NUMBER() <> 50301 THROW;
+END CATCH;
+
+/* Report procedures return the same rows as the underlying functions. */
+DECLARE @Over TABLE
+(
+    MADG BIGINT, HOTENDG NVARCHAR(100), DIENTHOAI VARCHAR(20), EMAILDG VARCHAR(100),
+    MAPHIEU BIGINT, MASACH VARCHAR(10), TENSACH NVARCHAR(200),
+    NGAYMUON DATE, NGAYHENTRA DATE, SONGAYQUAHAN INT, TIENPHAT BIGINT
+);
+INSERT INTO @Over EXEC dbo.sp_BaoCao_QuaHan @NgayBaoCao = '2026-11-10';
+IF (SELECT COUNT(*) FROM @Over) <> (SELECT COUNT(*) FROM dbo.fn_BaoCao_QuaHan('2026-11-10'))
+   OR (SELECT COUNT(*) FROM @Over) <> 3
+BEGIN
+    ;THROW 50215, 'sp_BaoCao_QuaHan does not match fn_BaoCao_QuaHan.', 1;
+END;
+
+DECLARE @Freq TABLE
+(
+    XEPHANG INT, ISBN VARCHAR(20), TENSACH NVARCHAR(200), THELOAI NVARCHAR(100),
+    SOBANSAO INT, SOLUOTMUON INT, SODOCGIA INT
+);
+INSERT INTO @Freq EXEC dbo.sp_BaoCao_TanSuat @TuNgay = '2026-07-01', @DenNgay = '2026-09-30';
+IF (SELECT COUNT(*) FROM @Freq) <> 15 OR (SELECT SUM(SOLUOTMUON) FROM @Freq) <> 8
+BEGIN
+    ;THROW 50216, 'sp_BaoCao_TanSuat does not match fn_BaoCao_TanSuat.', 1;
+END;
+
+DECLARE @Review TABLE
+(
+    MASACH VARCHAR(10), ISBN VARCHAR(20), TENSACH NVARCHAR(200), KE NVARCHAR(50),
+    VITRI NVARCHAR(200), LANMUONCUOI DATE, LYDO NVARCHAR(50)
+);
+INSERT INTO @Review EXEC dbo.sp_BaoCao_SachCanXemXet @TuNgay = '2026-01-01', @DenNgay = '2026-12-31';
+IF (SELECT COUNT(*) FROM @Review) <> 18
+BEGIN
+    ;THROW 50217, 'sp_BaoCao_SachCanXemXet does not match fn_BaoCao_SachCanXemXet.', 1;
+END;
+
+DECLARE @Overview TABLE
+(
+    TONGDAUSACH INT, TONGCUONSACH INT, DANGMUON INT, DOCGIAHOATDONG INT,
+    SOQUAHAN INT, TIENPHATUOCTINH BIGINT
+);
+INSERT INTO @Overview EXEC dbo.sp_BaoCao_TongQuan;
+IF (SELECT COUNT(*) FROM @Overview) <> 1
+   OR (SELECT TONGDAUSACH FROM @Overview) <> (SELECT COUNT(*) FROM dbo.ISBN)
+   OR (SELECT TONGCUONSACH FROM @Overview) <> (SELECT COUNT(*) FROM dbo.SACH)
+BEGIN
+    ;THROW 50218, 'sp_BaoCao_TongQuan returned unexpected counters.', 1;
+END;
+
+/* Date columns must be DATE (no time part) in the procedure result sets. */
+IF (SELECT COUNT(*) FROM sys.dm_exec_describe_first_result_set(N'EXEC dbo.sp_BaoCao_QuaHan @NgayBaoCao = ''2026-11-10''', NULL, 0)
+    WHERE name IN (N'NGAYMUON', N'NGAYHENTRA') AND system_type_name = N'date') <> 2
+   OR NOT EXISTS (SELECT 1 FROM sys.dm_exec_describe_first_result_set(N'EXEC dbo.sp_BaoCao_SachCanXemXet @TuNgay = ''2026-01-01'', @DenNgay = ''2026-12-31''', NULL, 0)
+                  WHERE name = N'LANMUONCUOI' AND system_type_name = N'date')
+BEGIN
+    ;THROW 50219, 'A report procedure date column is not of type DATE.', 1;
+END;
+
+BEGIN TRY
+    EXEC dbo.sp_BaoCao_TanSuat @TuNgay = NULL, @DenNgay = '2026-09-30';
+    ;THROW 50220, 'sp_BaoCao_TanSuat accepted a NULL date.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 50300 THROW;
 END CATCH;
 
 SELECT N'PASS' AS Result, N'Reports and statistics' AS TestName;

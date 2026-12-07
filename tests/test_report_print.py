@@ -1,6 +1,6 @@
 import re
 import unittest
-from datetime import date
+from datetime import date, datetime
 
 from reports.report_actions import ReportResult
 from reports.report_print import render_html, vietnamese_date_line
@@ -62,6 +62,16 @@ class ReportPrintTests(unittest.TestCase):
         self.assertEqual(re.findall(r'<td class="stt">(\d+)</td>', page), ["1", "2", "3"])
         self.assertIn("Từ ngày 01/10/2026 đến ngày 31/12/2026", page)
         self.assertIn("Quý 4/2026", page)
+
+    def test_datetime_and_money_use_shared_format(self):
+        rows = [(8, "Lê Văn Tám", "0901", None, 5, 11, "Sách A",
+                 datetime(2026, 8, 1, 9, 0), date(2026, 8, 31), 40, 20000)]
+        result = overdue_result()
+        result = ReportResult(title=result.title, columns=result.columns, keys=OVERDUE_KEYS, rows=rows)
+        page = render_html(result, "X", date(2026, 11, 16))
+        self.assertIn("01/08/2026", page)
+        self.assertNotIn("09:00", page)
+        self.assertIn("20.000", page)
 
     def test_empty_report(self):
         result = ReportResult(title="Sách cần xem xét thanh lý - Năm 2026",

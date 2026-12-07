@@ -1,8 +1,9 @@
 """Báo cáo thống kê: thẻ KPI, độc giả quá hạn, tần suất sử dụng sách,
-sách cần xem xét thanh lý và thống kê tổng hợp theo tháng / quý / năm."""
+sách cần xem xét thanh lý và thống kê tổng hợp theo khoảng Từ ngày - Đến ngày
+(dd/mm/yyyy); Tháng / Quý / Năm chỉ dùng để điền nhanh hai ô ngày."""
 
 from datetime import date
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import Any, Dict, Optional
 
 import customtkinter as ctk
@@ -32,18 +33,33 @@ class ReportScreen(ctk.CTkFrame):
         controls = ctk.CTkFrame(self, fg_color="transparent")
         controls.pack(fill="x", padx=12, pady=(4, 6))
 
-        ctk.CTkLabel(controls, text="Kỳ báo cáo").pack(side="left", padx=(0, 6))
+        default = actions.DateRange.quarter(today.year, (today.month - 1) // 3 + 1)
+        ctk.CTkLabel(controls, text="Từ ngày").pack(side="left", padx=(0, 4))
+        self.start_entry = ctk.CTkEntry(controls, width=110, placeholder_text="dd/mm/yyyy")
+        self.start_entry.pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(controls, text="Đến ngày").pack(side="left", padx=(0, 4))
+        self.end_entry = ctk.CTkEntry(controls, width=110, placeholder_text="dd/mm/yyyy")
+        self.end_entry.pack(side="left", padx=(0, 12))
+        self._set_entries(default)
+        for entry in (self.start_entry, self.end_entry):
+            entry.bind("<Return>", lambda _event: self.refresh())
+
+        ctk.CTkLabel(controls, text="Điền nhanh:").pack(side="left", padx=(0, 6))
         self.period_type = ctk.CTkSegmentedButton(
             controls, values=list(PERIOD_TYPES), command=self._on_period_type
         )
         self.period_type.set("Quý")
         self.period_type.pack(side="left", padx=(0, 8))
 
-        self.period_value = ctk.CTkOptionMenu(controls, width=90, values=["Q1"])
+        self.period_value = ctk.CTkOptionMenu(
+            controls, width=90, values=["Q1"], command=lambda _value: self._apply_quick_fill()
+        )
         self.period_value.pack(side="left", padx=(0, 8))
 
         years = [str(year) for year in range(today.year - 5, today.year + 2)]
-        self.year = ctk.CTkOptionMenu(controls, width=90, values=years)
+        self.year = ctk.CTkOptionMenu(
+            controls, width=90, values=years, command=lambda _value: self._apply_quick_fill()
+        )
         self.year.set(str(today.year))
         self.year.pack(side="left", padx=(0, 12))
 
@@ -59,7 +75,7 @@ class ReportScreen(ctk.CTkFrame):
         )
         self.print_button.pack(side="left")
 
-        self._on_period_type("Quý", initial_month=today.month)
+        self._on_period_type("Quý", initial_month=today.month, run=False)
 
         self.tabs = ctk.CTkTabview(self, command=self.run_report)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=(0, 6))
@@ -100,19 +116,19 @@ class ReportScreen(ctk.CTkFrame):
 
     def _load_kpis(self) -> None:
         data = actions.overview()
-        fine = f"{int(data['TienPhatUocTinh']):,} đ".replace(",", ".")
+        fine = f"{actions.format_value(data['TIENPHATUOCTINH'], 'TIENPHAT')} đ"
         texts = (
-            str(data["TongDauSach"]),
-            f"{data['TongCuonSach']} / {data['DangMuon']}",
-            f"{data['DocGiaHoatDong']} thẻ",
-            f"{data['SoQuaHan']} cuốn ({fine})",
+            str(data["TONGDAUSACH"]),
+            f"{data['TONGCUONSACH']} / {data['DANGMUON']}",
+            f"{data['DOCGIAHOATDONG']} thẻ",
+            f"{data['SOQUAHAN']} cuốn ({fine})",
         )
         for label, text in zip(self.kpi_values, texts):
             label.configure(text=text)
 
     # ----- period selection -------------------------------------------------
 
-    def _on_period_type(self, value: str, initial_month: int | None = None) -> None:
+    def _on_period_type(self, value: str, initial_month: int | None = None, run: bool = True) -> None:
         month = initial_month or date.today().month
         if value == "Tháng":
             self.period_value.configure(values=[str(m) for m in range(1, 13)], state="normal")
@@ -123,15 +139,36 @@ class ReportScreen(ctk.CTkFrame):
         else:
             self.period_value.configure(values=["-"], state="disabled")
             self.period_value.set("-")
+        if run:
+            self._apply_quick_fill()
 
-    def selected_period(self) -> actions.Period:
+    def _set_entries(self, rng: actions.DateRange) -> None:
+        for entry, day in ((self.start_entry, rng.start), (self.end_entry, rng.end)):
+            entry.delete(0, "end")
+            entry.insert(0, f"{day:%d/%m/%Y}")
+
+    def _apply_quick_fill(self) -> None:
+        """Điền nhanh Từ ngày / Đến ngày theo tháng, quý hoặc năm rồi chạy báo cáo."""
         year = int(self.year.get())
         kind = self.period_type.get()
         if kind == "Tháng":
-            return actions.Period(year, month=int(self.period_value.get()))
-        if kind == "Quý":
-            return actions.Period(year, quarter=int(self.period_value.get().lstrip("Q")))
-        return actions.Period(year)
+            rng = actions.DateRange.month(year, int(self.period_value.get()))
+        elif kind == "Quý":
+            rng = actions.DateRange.quarter(year, int(self.period_value.get().lstrip("Q")))
+        else:
+            rng = actions.DateRange.year(year)
+        self._set_entries(rng)
+        self.run_report()
+
+    def selected_range(self) -> actions.DateRange | None:
+        """Đọc hai ô ngày (dd/mm/yyyy); báo lỗi và trả về None nếu không hợp lệ."""
+        try:
+            start = actions.parse_date(self.start_entry.get())
+            end = actions.parse_date(self.end_entry.get())
+            return actions.DateRange(start, end)
+        except ValueError as error:
+            messagebox.showerror("Lỗi ngày", str(error), parent=self)
+            return None
 
     # ----- table ------------------------------------------------------------
 
@@ -157,8 +194,13 @@ class ReportScreen(ctk.CTkFrame):
             wide = column in wide_columns
             table.heading(column, text=column, anchor="w")
             table.column(column, width=220 if wide else 105, minwidth=60, stretch=wide, anchor="w")
+        keys = list(result.keys or [])
         for row in result.rows:
-            table.insert("", "end", values=[actions.format_value(value) for value in row])
+            cells = [
+                actions.format_value(value, keys[i] if i < len(keys) else None)
+                for i, value in enumerate(row)
+            ]
+            table.insert("", "end", values=cells)
 
     # ----- actions ----------------------------------------------------------
 
@@ -174,15 +216,17 @@ class ReportScreen(ctk.CTkFrame):
     def run_report(self) -> None:
         tab = self.tabs.get()
         try:
-            period = self.selected_period()
+            rng = self.selected_range()
+            if rng is None:
+                return
             if tab == TABS[0]:
-                result = actions.overdue_readers(period.as_of())
+                result = actions.overdue_readers(rng.as_of(), rng.start)
             elif tab == TABS[1]:
-                result = actions.usage_frequency(period)
+                result = actions.usage_frequency(rng)
             elif tab == TABS[2]:
-                result = actions.stock_review(period)
+                result = actions.stock_review(rng)
             else:
-                result = actions.period_summary(period)
+                result = actions.period_summary(rng)
         except ValueError as error:
             self._show_error(str(error))
             return
