@@ -132,12 +132,6 @@ class BackupScreen(ctk.CTkFrame):
         )
         self.btn_restore.pack(padx=20, pady=6)
 
-        self.btn_verify = ctk.CTkButton(
-            right, text="🔍 Kiểm Tra Bản Sao Lưu (Verify)", fg_color="#3B82F6", hover_color="#2563EB",
-            command=self._handle_verify_backup, **btn_style,
-        )
-        self.btn_verify.pack(padx=20, pady=6)
-
         self.btn_refresh = ctk.CTkButton(
             right, text="🔄 Làm Mới Danh Sách",
             fg_color=("#E5E7EB", "#374151"), text_color=("#111827", "#F9FAFB"),
@@ -174,13 +168,13 @@ class BackupScreen(ctk.CTkFrame):
     # -------------------------------------------------------- busy / thread
     @property
     def is_busy(self) -> bool:
-        """True khi đang chạy BACKUP / VERIFY / RESTORE (Dashboard dùng để chặn đóng app)."""
+        """True khi đang chạy BACKUP / RESTORE (Dashboard dùng để chặn đóng app)."""
         return self._busy
 
     def _set_busy(self, busy: bool, message: str = "") -> None:
         self._busy = busy
         state = "disabled" if busy else "normal"
-        for w in (self.btn_create, self.btn_restore, self.btn_verify,
+        for w in (self.btn_create, self.btn_restore,
                   self.btn_refresh, self.chk_reset, self.txt_note):
             w.configure(state=state)
         self.lbl_status.configure(text=message)
@@ -319,27 +313,6 @@ class BackupScreen(ctk.CTkFrame):
         self._run_in_background(
             "Đang sao lưu CSDL, vui lòng chờ...",
             lambda: BackupActions.create_backup(overwrite_old=reset, description=note),
-            on_success, on_error,
-        )
-
-    def _handle_verify_backup(self) -> None:
-        row = self._selected_backup("kiểm tra")
-        if not row:
-            return
-        pos = row["position"]
-
-        def on_success(_: Any) -> None:
-            messagebox.showinfo(
-                "Kết quả kiểm tra",
-                f"Bản sao lưu số {pos} ('{row.get('TenBanSaoLuu')}') HỢP LỆ và có thể phục hồi.",
-            )
-
-        def on_error(ex: Exception) -> None:
-            messagebox.showerror("Lỗi Kiểm Tra", f"Bản sao lưu số {pos} không hợp lệ:\n\n{ex}")
-
-        self._run_in_background(
-            f"Đang kiểm tra bản sao lưu số {pos}...",
-            lambda: BackupActions.verify_backup(pos),
             on_success, on_error,
         )
 

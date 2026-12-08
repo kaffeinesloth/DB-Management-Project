@@ -21,6 +21,8 @@ class BorrowingScreen(ctk.CTkFrame):
     def __init__(self, master, current_user: Optional[Dict[str, Any]] = None):
         super().__init__(master, fg_color="transparent")
         self.current_user = current_user or CURRENT_SESSION.get("user_info") or {}
+        self._available_books: List[Dict[str, Any]] = []
+        self._selected_books: List[Dict[str, Any]] = []
 
         self.setup_ui()
         self.load_data()
@@ -218,31 +220,66 @@ class BorrowingScreen(ctk.CTkFrame):
         self.cb_hinhthuc.set("Mang về (Hạn 30 ngày)")
         self.cb_hinhthuc.pack(fill="x", pady=(2, 10))
 
-        # 3. Danh sách mã sách mượn (Tối đa 3 cuốn - Hỗ trợ gợi ý sách khả dụng)
+        # 3. Chọn sách mượn (Tìm kiếm & lọc sách sẵn sàng, tối đa 3 cuốn)
         lbl_sach_title = ctk.CTkLabel(
-            right_frame, 
-            text="Danh sách sách mượn (Gợi ý chưa mượn):", 
+            right_frame,
+            text="Chọn sách mượn (Tối đa 3 cuốn):",
             font=ctk.CTkFont(size=12, weight="bold")
         )
         lbl_sach_title.pack(anchor="w", pady=(5, 4))
 
-        lbl_s1 = ctk.CTkLabel(right_frame, text="Cuốn sách 1 *", font=ctk.CTkFont(size=11))
-        lbl_s1.pack(anchor="w")
-        self.cb_sach1 = ctk.CTkComboBox(right_frame, values=["-- Chọn hoặc gõ mã sách --"], height=35)
-        self.cb_sach1.set("-- Chọn hoặc gõ mã sách --")
-        self.cb_sach1.pack(fill="x", pady=(1, 6))
+        self.txt_book_search = ctk.CTkEntry(
+            right_frame,
+            placeholder_text="Tìm mã sách hoặc tên sách...",
+            height=34
+        )
+        self.txt_book_search.pack(fill="x", pady=(0, 6))
+        self.txt_book_search.bind("<KeyRelease>", lambda _e: self._filter_available_books())
 
-        lbl_s2 = ctk.CTkLabel(right_frame, text="Cuốn sách 2 (Tùy chọn)", font=ctk.CTkFont(size=11))
-        lbl_s2.pack(anchor="w")
-        self.cb_sach2 = ctk.CTkComboBox(right_frame, values=["-- Chọn hoặc gõ mã sách --"], height=35)
-        self.cb_sach2.set("-- Chọn hoặc gõ mã sách --")
-        self.cb_sach2.pack(fill="x", pady=(1, 6))
+        picker_container = ctk.CTkFrame(right_frame, fg_color="#1E2229", corner_radius=8)
+        picker_container.pack(fill="x", pady=(0, 6))
+        picker_container.grid_columnconfigure(0, weight=1)
+        picker_container.grid_rowconfigure(0, weight=1)
 
-        lbl_s3 = ctk.CTkLabel(right_frame, text="Cuốn sách 3 (Tùy chọn)", font=ctk.CTkFont(size=11))
-        lbl_s3.pack(anchor="w")
-        self.cb_sach3 = ctk.CTkComboBox(right_frame, values=["-- Chọn hoặc gõ mã sách --"], height=35)
-        self.cb_sach3.set("-- Chọn hoặc gõ mã sách --")
-        self.cb_sach3.pack(fill="x", pady=(1, 12))
+        self.book_picker_tree = ttk.Treeview(
+            picker_container,
+            columns=("MASACH", "TENSACH"),
+            show="headings",
+            selectmode="browse",
+            height=5
+        )
+        self.book_picker_tree.heading("MASACH", text="Mã Sách", anchor="center")
+        self.book_picker_tree.heading("TENSACH", text="Tên Sách", anchor="w")
+        self.book_picker_tree.column("MASACH", width=75, minwidth=65, anchor="center", stretch=False)
+        self.book_picker_tree.column("TENSACH", width=215, minwidth=120, anchor="w", stretch=True)
+
+        picker_vsb = ttk.Scrollbar(picker_container, orient="vertical", command=self.book_picker_tree.yview)
+        self.book_picker_tree.configure(yscrollcommand=picker_vsb.set)
+        self.book_picker_tree.grid(row=0, column=0, sticky="nsew")
+        picker_vsb.grid(row=0, column=1, sticky="ns")
+        self.book_picker_tree.bind("<Double-1>", lambda _e: self._add_selected_book())
+
+        self.btn_add_book = ctk.CTkButton(
+            right_frame,
+            text="+ Thêm sách vào phiếu",
+            height=32,
+            fg_color="#0E7490",
+            hover_color="#155E75",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._add_selected_book
+        )
+        self.btn_add_book.pack(fill="x", pady=(0, 8))
+
+        self.lbl_selected_books = ctk.CTkLabel(
+            right_frame,
+            text="Sách đã chọn (0/3):",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.lbl_selected_books.pack(anchor="w", pady=(2, 4))
+
+        self.selected_books_frame = ctk.CTkFrame(right_frame, fg_color="transparent")
+        self.selected_books_frame.pack(fill="x", pady=(0, 12))
+        self._render_selected_books()
 
         # Ghi chú nghiệp vụ
         lbl_note = ctk.CTkLabel(
@@ -299,18 +336,109 @@ class BorrowingScreen(ctk.CTkFrame):
             print(f"Lỗi tải danh sách gợi ý độc giả: {ex}")
 
     def load_available_books_recommendation(self):
-        """Tải danh sách các cuốn sách đang sẵn sàng (CHOMUON = 0, TINHTRANG = 1) làm gợi ý cho Combobox."""
+        """Tải danh sách các cuốn sách đang sẵn sàng (CHOMUON = 0, TINHTRANG = 1)."""
         try:
-            available_books = SachDAO.get_danh_sach_sach_san_sang()
-            options = ["-- Chọn hoặc gõ mã sách --"]
-            for b in available_books:
-                options.append(f"{b['MASACH']} | {b['TENSACH']}")
-            
-            self.cb_sach1.configure(values=options)
-            self.cb_sach2.configure(values=options)
-            self.cb_sach3.configure(values=options)
+            self._available_books = SachDAO.get_danh_sach_sach_san_sang()
+            self._filter_available_books()
         except Exception as ex:
             print(f"Lỗi tải danh sách gợi ý sách: {ex}")
+
+    def _filter_available_books(self):
+        """Lọc danh sách sách sẵn sàng theo từ khóa và loại trừ sách đã chọn."""
+        keyword = self.txt_book_search.get().strip().lower()
+        selected_codes = {str(b.get("MASACH", "")).strip() for b in self._selected_books}
+
+        for item in self.book_picker_tree.get_children():
+            self.book_picker_tree.delete(item)
+
+        for book in self._available_books:
+            masach = str(book.get("MASACH", "")).strip()
+            tensach = str(book.get("TENSACH", "")).strip()
+            if masach in selected_codes:
+                continue
+            if keyword and keyword not in masach.lower() and keyword not in tensach.lower():
+                continue
+            self.book_picker_tree.insert("", "end", iid=masach, values=(masach, tensach))
+
+    def _add_selected_book(self):
+        """Thêm sách đang chọn trong bảng lọc vào danh sách mượn (tối đa 3 cuốn)."""
+        selected = self.book_picker_tree.selection()
+        if not selected:
+            messagebox.showwarning("Chưa chọn sách", "Vui lòng chọn 1 cuốn sách trong danh sách để thêm vào phiếu!")
+            return
+        if len(self._selected_books) >= 3:
+            messagebox.showwarning("Giới hạn sách", "Mỗi phiếu mượn chỉ được chọn tối đa 3 cuốn sách!")
+            return
+
+        masach = str(selected[0]).strip()
+        if any(str(b.get("MASACH", "")).strip() == masach for b in self._selected_books):
+            messagebox.showwarning("Trùng lặp", "Cuốn sách này đã nằm trong danh sách chọn!")
+            return
+
+        matched = next(
+            (b for b in self._available_books if str(b.get("MASACH", "")).strip() == masach),
+            None,
+        )
+        if matched is None:
+            values = self.book_picker_tree.item(selected[0]).get("values", [])
+            matched = {
+                "MASACH": masach,
+                "TENSACH": str(values[1]) if len(values) > 1 else "",
+            }
+
+        self._selected_books.append(matched)
+        self._render_selected_books()
+        self._filter_available_books()
+
+    def _remove_selected_book(self, masach: str):
+        """Gỡ bỏ 1 cuốn sách khỏi danh sách đã chọn."""
+        target = str(masach).strip()
+        self._selected_books = [
+            b for b in self._selected_books if str(b.get("MASACH", "")).strip() != target
+        ]
+        self._render_selected_books()
+        self._filter_available_books()
+
+    def _render_selected_books(self):
+        """Hiển thị danh sách các cuốn sách đã chọn kèm nút xóa từng cuốn."""
+        for child in self.selected_books_frame.winfo_children():
+            child.destroy()
+
+        self.lbl_selected_books.configure(text=f"Sách đã chọn ({len(self._selected_books)}/3):")
+        if not self._selected_books:
+            ctk.CTkLabel(
+                self.selected_books_frame,
+                text="Chưa có cuốn sách nào được chọn.",
+                font=ctk.CTkFont(size=11),
+                text_color="#9CA3AF"
+            ).pack(anchor="w", pady=2)
+            return
+
+        for book in self._selected_books:
+            masach = str(book.get("MASACH", "")).strip()
+            tensach = str(book.get("TENSACH", "")).strip()
+            row = ctk.CTkFrame(self.selected_books_frame, fg_color="#1F2937", corner_radius=6)
+            row.pack(fill="x", pady=2)
+            row.grid_columnconfigure(0, weight=1)
+
+            ctk.CTkLabel(
+                row,
+                text=f"{masach} | {tensach}",
+                font=ctk.CTkFont(size=11),
+                anchor="w",
+                justify="left",
+                wraplength=245
+            ).grid(row=0, column=0, padx=(8, 4), pady=4, sticky="ew")
+
+            ctk.CTkButton(
+                row,
+                text="✕",
+                width=26,
+                height=24,
+                fg_color="#DC2626",
+                hover_color="#B91C1C",
+                command=lambda code=masach: self._remove_selected_book(code)
+            ).grid(row=0, column=1, padx=(0, 6), pady=4)
 
     def display_records(self, records):
         for item in self.tree.get_children():
@@ -403,14 +531,10 @@ class BorrowingScreen(ctk.CTkFrame):
             messagebox.showerror("Sai dữ liệu", "Mã độc giả phải là số nguyên!")
             return
 
-        # Tập hợp danh sách sách muốn mượn từ các combobox gợi ý
-        s1 = self._parse_masach_input(self.cb_sach1.get())
-        s2 = self._parse_masach_input(self.cb_sach2.get())
-        s3 = self._parse_masach_input(self.cb_sach3.get())
-
-        danh_sach = [s for s in [s1, s2, s3] if s]
+        # Tập hợp danh sách sách muốn mượn từ danh sách đã chọn
+        danh_sach = [str(b.get("MASACH", "")).strip() for b in self._selected_books if str(b.get("MASACH", "")).strip()]
         if not danh_sach:
-            messagebox.showwarning("Thiếu dữ liệu", "Vui lòng chọn hoặc nhập ít nhất 1 cuốn sách muốn mượn!")
+            messagebox.showwarning("Thiếu dữ liệu", "Vui lòng chọn ít nhất 1 cuốn sách muốn mượn!")
             return
 
         # Kiểm tra trùng lặp trong cùng 1 lần mượn
@@ -530,9 +654,10 @@ class BorrowingScreen(ctk.CTkFrame):
         """Xóa trắng các ô nhập trên form và khôi phục mặc định."""
         self.focus_set()
         self.txt_madg.set("-- Chọn hoặc gõ mã ĐG --")
-        self.cb_sach1.set("-- Chọn hoặc gõ mã sách --")
-        self.cb_sach2.set("-- Chọn hoặc gõ mã sách --")
-        self.cb_sach3.set("-- Chọn hoặc gõ mã sách --")
+        self._selected_books = []
+        self.txt_book_search.delete(0, "end")
+        self._render_selected_books()
+        self._filter_available_books()
         self.lbl_dg_info.configure(text="")
         self.cb_hinhthuc.set("Mang về (Hạn 30 ngày)")
 

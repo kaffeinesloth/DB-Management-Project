@@ -492,17 +492,18 @@ class AccountScreen(ctk.CTkFrame):
         gender_option = ctk.CTkOptionMenu(panel, values=["Nữ", "Nam"])
         gender_option.set("Nam")
         gender_option.grid(row=row_index + 1, column=0, padx=12, pady=(0, 12), sticky="ew")
-        role_option = ctk.CTkOptionMenu(panel, values=self.ROLE_VALUES)
-        role_option.set("THUTHU")
+        role_option = ctk.CTkOptionMenu(panel, values=["Thủ thư", "Quản lý"])
+        role_option.set("Thủ thư")
         role_option.grid(row=row_index + 1, column=1, padx=12, pady=(0, 12), sticky="ew")
 
         def submit():
+            role_code = "QUANLY" if role_option.get() == "Quản lý" else "THUTHU"
             try:
                 employee_id = create_employee_with_account(
                     entries["family_name"].get(), entries["given_name"].get(),
                     gender_option.get() == "Nam", entries["address"].get(),
                     entries["phone"].get(), entries["email"].get(),
-                    entries["login_name"].get(), entries["password"].get(), role_option.get(),
+                    entries["login_name"].get(), entries["password"].get(), role_code,
                 )
             except (pyodbc.Error, ValueError) as error:
                 messagebox.showerror("Không thể tạo", _friendly_db_error(error), parent=dialog)

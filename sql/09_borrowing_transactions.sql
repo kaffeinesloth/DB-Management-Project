@@ -57,7 +57,7 @@ BEGIN
     DECLARE @MaxBooks INT = 3;
     DECLARE @Requested TABLE (MASACH NVARCHAR(500) NOT NULL);
     DECLARE @Locked TABLE (MASACH VARCHAR(10) NOT NULL PRIMARY KEY);
-    DECLARE @SoSach INT, @SoSachKhacNhau INT, @DangGiu INT;
+    DECLARE @SoSach INT, @SoSachKhacNhau INT, @DangGiu INT, @SoSachTreHan INT = 0;
     DECLARE @Found BIT = 0, @HoatDong BIT, @NgayHetHan SMALLDATETIME, @SOCMND VARCHAR(12);
     DECLARE @NewMaPhieu BIGINT, @Msg NVARCHAR(2048);
 
@@ -98,13 +98,25 @@ BEGIN
             THROW 54103, @Msg, 1;
         END;
 
-        /* 2. At most 3 unreturned books per person (all cards with the same SOCMND,
-              the same rule as sp_DocGia_KiemTraMuonSach). */
-        SELECT @DangGiu = COUNT(*)
+        /* 2. Block borrowing if the person has any overdue unreturned book, and
+              enforce at most 3 unreturned books per person (all cards with the
+              same SOCMND, the same rule as sp_DocGia_KiemTraMuonSach). */
+        SELECT @DangGiu = COUNT(*),
+               @SoSachTreHan = ISNULL(SUM(CASE
+                   WHEN (pm.HINHTHUC = 1 AND DATEDIFF(DAY, pm.NGAYMUON, GETDATE()) > 30)
+                     OR (pm.HINHTHUC = 0 AND DATEDIFF(DAY, pm.NGAYMUON, GETDATE()) > 0)
+                   THEN 1 ELSE 0 END), 0)
         FROM dbo.CT_PHIEUMUON AS ct
         INNER JOIN dbo.PHIEUMUON AS pm ON pm.MAPHIEU = ct.MAPHIEU
         INNER JOIN dbo.DOCGIA AS dg ON dg.MADG = pm.MADG
         WHERE dg.SOCMND = @SOCMND AND ct.TRA = 0;
+
+        IF @SoSachTreHan > 0
+        BEGIN
+            SET @Msg = N'Độc giả đang có ' + CAST(@SoSachTreHan AS NVARCHAR(10))
+                     + N' cuốn sách trễ hạn chưa trả! Vui lòng trả sách trễ hạn trước khi mượn tiếp.';
+            THROW 54108, @Msg, 1;
+        END;
 
         IF @DangGiu + @SoSach > @MaxBooks
         BEGIN
