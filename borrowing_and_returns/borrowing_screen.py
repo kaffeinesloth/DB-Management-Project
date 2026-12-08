@@ -23,6 +23,7 @@ class BorrowingScreen(ctk.CTkFrame):
         self.current_user = current_user or CURRENT_SESSION.get("user_info") or {}
         self._available_books: List[Dict[str, Any]] = []
         self._selected_books: List[Dict[str, Any]] = []
+        self._reader_options: List[str] = ["-- Chọn hoặc gõ mã ĐG --"]
 
         self.setup_ui()
         self.load_data()
@@ -188,6 +189,9 @@ class BorrowingScreen(ctk.CTkFrame):
         )
         self.txt_madg.set("-- Chọn hoặc gõ mã ĐG --")
         self.txt_madg.grid(row=0, column=0, padx=(0, 6), sticky="ew")
+        self.txt_madg._entry.bind("<FocusIn>", self._on_madg_focus_in)
+        self.txt_madg._entry.bind("<Button-1>", self._on_madg_focus_in)
+        self.txt_madg._entry.bind("<KeyRelease>", self._on_madg_key_release)
 
         btn_check_dg = ctk.CTkButton(
             dg_row, 
@@ -331,9 +335,25 @@ class BorrowingScreen(ctk.CTkFrame):
             for r in readers:
                 ho_ten = f"{r.get('HODG', '')} {r.get('TENDG', '')}".strip()
                 options.append(f"{r['MADG']} | {ho_ten} ({r.get('SOCMND', '')})")
+            self._reader_options = options
             self.txt_madg.configure(values=options)
         except Exception as ex:
             print(f"Lỗi tải danh sách gợi ý độc giả: {ex}")
+
+    def _on_madg_focus_in(self, _event=None):
+        """Xóa nhanh chữ gợi ý mặc định khi click vào ô nhập độc giả."""
+        if self.txt_madg.get().strip().startswith("--"):
+            self.txt_madg.set("")
+            self.txt_madg.configure(values=self._reader_options)
+
+    def _on_madg_key_release(self, _event=None):
+        """Lọc danh sách gợi ý độc giả theo mã hoặc tên đang gõ."""
+        keyword = self.txt_madg.get().strip().lower()
+        if not keyword or keyword.startswith("--"):
+            self.txt_madg.configure(values=self._reader_options)
+            return
+        filtered = [opt for opt in self._reader_options[1:] if keyword in opt.lower()]
+        self.txt_madg.configure(values=filtered or ["-- Không tìm thấy độc giả --"])
 
     def load_available_books_recommendation(self):
         """Tải danh sách các cuốn sách đang sẵn sàng (CHOMUON = 0, TINHTRANG = 1)."""
