@@ -192,6 +192,7 @@ class BorrowingScreen(ctk.CTkFrame):
         self.txt_madg._entry.bind("<FocusIn>", self._on_madg_focus_in)
         self.txt_madg._entry.bind("<Button-1>", self._on_madg_focus_in)
         self.txt_madg._entry.bind("<KeyRelease>", self._on_madg_key_release)
+        self.txt_madg._entry.bind("<Return>", lambda _e: self.handle_check_docgia())
 
         btn_check_dg = ctk.CTkButton(
             dg_row, 
@@ -502,6 +503,13 @@ class BorrowingScreen(ctk.CTkFrame):
             return ""
         if " | " in text:
             return text.split(" | ")[0].strip()
+        if text.isdigit():
+            return text
+        matches = [opt for opt in self._reader_options[1:] if text.lower() in opt.lower()]
+        if matches:
+            self.txt_madg.configure(values=matches)
+            self.txt_madg.set(matches[0])
+            return matches[0].split(" | ")[0].strip()
         return text
 
     def handle_check_docgia(self, silent_empty: bool = False):
