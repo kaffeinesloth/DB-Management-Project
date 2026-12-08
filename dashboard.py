@@ -16,6 +16,7 @@ from database import CURRENT_SESSION, clear_session
 
 
 VALID_DASHBOARD_ROLES = {"DOCGIA", "THUTHU", "QUANLY"}
+ROLE_LABELS = {"QUANLY": "Quản Lý", "THUTHU": "Thủ Thư", "DOCGIA": "Độc Giả"}
 
 
 def require_dashboard_role(current_user: Dict[str, Any]) -> str:
@@ -152,7 +153,7 @@ class MainDashboard(ctk.CTk):
         role_color = {"QUANLY": "#10B981", "THUTHU": "#60A5FA", "DOCGIA": "#F59E0B"}[role_name]
         lbl_role = ctk.CTkLabel(
             profile_frame,
-            text=f"Quyền: {role_name}",
+            text=f"Quyền: {ROLE_LABELS[role_name]}",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=role_color
         )
@@ -229,7 +230,7 @@ class MainDashboard(ctk.CTk):
         """StatusStrip ở đáy cửa sổ: Mã NV | Họ tên | Nhóm quyền | Login | CSDL."""
         bar = ctk.CTkFrame(self, height=28, corner_radius=0, fg_color=("#CBD5E1", "#111827"))
         bar.grid(row=1, column=0, columnspan=2, sticky="ew")
-        role_label = {"QUANLY": "Quản lý", "THUTHU": "Thủ thư", "DOCGIA": "Độc giả"}[self.role_name]
+        role_label = ROLE_LABELS[self.role_name]
         identity = (
             "Tài khoản dùng chung"
             if self.role_name == "DOCGIA"
@@ -238,7 +239,7 @@ class MainDashboard(ctk.CTk):
         items = (
             identity,
             f"Họ tên: {self.current_user.get('HoTen', 'N/A')}",
-            f"Nhóm quyền: {self.role_name} ({role_label})",
+            f"Nhóm quyền: {role_label}",
             f"Đăng nhập: {self.current_user.get('LoginName', 'N/A')}",
             f"CSDL: {CURRENT_SESSION.get('active_db')} @ {CURRENT_SESSION.get('active_server')}",
         )

@@ -360,7 +360,7 @@ BEGIN
     SET NOCOUNT ON;
 
     DECLARE @Active BIT, @Expired BIT, @ExpiryText VARCHAR(10), @SOCMND VARCHAR(12);
-    DECLARE @DangGiu INT = 0;
+    DECLARE @DangGiu INT = 0, @SoSachTreHan INT = 0;
 
     SELECT @Active = HOATDONG,
            @Expired = CASE WHEN NGAYHETHAN < GETDATE() THEN 1 ELSE 0 END,
@@ -389,11 +389,24 @@ BEGIN
         RETURN;
     END;
 
-    SELECT @DangGiu = COUNT(*)
+    SELECT @DangGiu = COUNT(*),
+           @SoSachTreHan = ISNULL(SUM(CASE
+               WHEN (pm.HINHTHUC = 1 AND DATEDIFF(DAY, pm.NGAYMUON, GETDATE()) > 30)
+                 OR (pm.HINHTHUC = 0 AND DATEDIFF(DAY, pm.NGAYMUON, GETDATE()) > 0)
+               THEN 1 ELSE 0 END), 0)
     FROM dbo.CT_PHIEUMUON AS ct
     INNER JOIN dbo.PHIEUMUON AS pm ON ct.MAPHIEU = pm.MAPHIEU
     INNER JOIN dbo.DOCGIA AS dg ON pm.MADG = dg.MADG
     WHERE dg.SOCMND = @SOCMND AND ct.TRA = 0;
+
+    IF @SoSachTreHan > 0
+    BEGIN
+        SELECT CAST(0 AS BIT) AS HopLe,
+               N'Độc giả đang có ' + CAST(@SoSachTreHan AS NVARCHAR(10))
+               + N' cuốn sách trễ hạn chưa trả! Vui lòng trả sách trễ hạn trước khi mượn tiếp.' AS LyDo,
+               @DangGiu AS DangGiu;
+        RETURN;
+    END;
 
     IF @DangGiu >= 3
         SELECT CAST(0 AS BIT) AS HopLe,
