@@ -485,13 +485,14 @@ class BookScreen(ctk.CTkFrame):
                 gia = self._int_or_none(values["GIA"], "Giá bìa")
                 if gia is None:
                     raise ValueError("Vui lòng nhập Giá bìa!")
+                lan_xuat_ban = self._int_or_none(values["LANXUATBAN"], "Lần xuất bản")
                 data = {
                     "ISBN": values["ISBN"], "TENSACH": values["TENSACH"], "GIA": gia,
                     "MATL": self.maps["tl"].get(values["THELOAI"]),
                     "MANGONNGU": self.maps["nn"].get(values["NGONNGU"]),
                     "NHAXB": values["NHAXB"], "SOTRANG": self._int_or_none(values["SOTRANG"], "Số trang"),
                     "KHOSACH": values["KHOSACH"],
-                    "LANXUATBAN": self._int_or_none(values["LANXUATBAN"], "Lần xuất bản") or 1,
+                    "LANXUATBAN": 1 if lan_xuat_ban is None else lan_xuat_ban,
                     "NOIDUNG": values["NOIDUNG"],
                 }
                 matg = self.maps["tg"].get(values["TACGIA"])

@@ -426,6 +426,11 @@ FK_DELETE_MESSAGE = (
     "Không thể xóa vì dữ liệu này đã phát sinh giao dịch liên quan trong hệ thống!"
 )
 
+FK_PARENT_MESSAGE = (
+    "Dữ liệu được chọn không tồn tại trong hệ thống! Vui lòng làm mới danh sách rồi chọn lại."
+)
+CHECK_MESSAGE = "Dữ liệu nhập không hợp lệ! Vui lòng kiểm tra lại các giá trị vừa nhập."
+
 _CODE_PATTERN = re.compile(r"\((\d{3,6})\)")
 
 
@@ -441,6 +446,21 @@ def has_error_code(error: BaseException, *codes: int) -> bool:
 def is_fk_violation(error: BaseException) -> bool:
     """True when the statement was rejected by a FOREIGN KEY (error 547)."""
     return has_error_code(error, FK_VIOLATION)
+
+
+def constraint_message(error: BaseException) -> str:
+    """Explain error 547, which SQL Server shares between three different causes.
+
+    CHECK constraint       -> a value breaks a rule (e.g. SOTRANG = 0)
+    FOREIGN KEY constraint -> INSERT/UPDATE points at a parent row that does not exist
+    REFERENCE constraint   -> DELETE/UPDATE of a row that child rows still use
+    """
+    text = str(error)
+    if "CHECK constraint" in text:
+        return CHECK_MESSAGE
+    if "FOREIGN KEY constraint" in text:
+        return FK_PARENT_MESSAGE
+    return FK_DELETE_MESSAGE
 
 
 def server_message(error: BaseException) -> str:
@@ -463,7 +483,7 @@ def friendly_message(error: BaseException, entity: str = "dữ liệu") -> Optio
     if is_business_error(error):
         return server_message(error)
     if is_fk_violation(error):
-        return FK_DELETE_MESSAGE
+        return constraint_message(error)
     if has_error_code(error, PRIMARY_KEY, UNIQUE_INDEX):
         return f"Mã {entity} đã tồn tại trong hệ thống. Vui lòng nhập mã khác!"
     if has_error_code(error, *TRUNCATION):

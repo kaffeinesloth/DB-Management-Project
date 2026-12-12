@@ -445,6 +445,24 @@ BEGIN CATCH
     IF ERROR_NUMBER() <> 53105 THROW;
 END CATCH;
 
+BEGIN TRY
+    EXEC dbo.sp_DauSach_Them @ISBN = 'SMK0000002', @TENSACH = N'Smoke title', @GIA = 1000,
+        @MANGONNGU = 1, @MATL = 'TL001', @KHOSACH = N'13x20cm';
+    ;THROW 50260, 'sp_DauSach_Them accepted text longer than its column.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 53116 THROW;
+END CATCH;
+
+BEGIN TRY
+    EXEC dbo.sp_DauSach_Them @ISBN = 'SMK0000002', @TENSACH = N'Smoke title', @GIA = 1000,
+        @MANGONNGU = 1, @MATL = 'TL001', @SOTRANG = 0;
+    ;THROW 50260, 'sp_DauSach_Them accepted zero pages.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 53117 THROW;
+END CATCH;
+
 SELECT N'PASS' AS Result, N'Server-side Reader/Book procedures' AS TestName;
 GO
 
