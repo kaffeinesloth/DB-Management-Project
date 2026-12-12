@@ -9,6 +9,16 @@ from typing import List, Dict, Any, Optional
 from database import call_one, call_rows, call_write, friendly_message
 
 
+# Column lengths of dbo.ISBN. The procedures check them again for callers outside the app.
+TITLE_TEXT_LIMITS = (
+    ("TENSACH", "Tên đầu sách", 100),
+    ("KHOSACH", "Khổ sách", 5),
+    ("NHAXB", "Nhà xuất bản", 100),
+    ("NOIDUNG", "Nội dung tóm tắt", 300),
+)
+TITLE_POSITIVE_NUMBERS = (("SOTRANG", "Số trang"), ("LANXUATBAN", "Lần xuất bản"))
+
+
 class BookActions:
     """Các thao tác nghiệp vụ Sách & Kho, gọi Stored Procedure trên SQL Server."""
 
@@ -120,6 +130,12 @@ class BookActions:
             raise ValueError("Tên đầu sách không được để trống!")
         if clean.get("GIA") is not None and int(clean["GIA"]) < 0:
             raise ValueError("Giá bìa không được âm!")
+        for key, label, limit in TITLE_TEXT_LIMITS:
+            if len(clean.get(key) or "") > limit:
+                raise ValueError(f"{label} tối đa {limit} ký tự!")
+        for key, label in TITLE_POSITIVE_NUMBERS:
+            if clean.get(key) is not None and int(clean[key]) <= 0:
+                raise ValueError(f"{label} phải lớn hơn 0!")
         return clean
 
     # ------------------------------------------------------------- ISBN

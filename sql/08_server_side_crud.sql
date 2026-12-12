@@ -480,13 +480,10 @@ BEGIN
         s.MANGANTU,
         ISNULL(nt.KE + ' - ' + nt.MOTA, N'Chưa xếp') AS ViTri,
         ISNULL(i.GIA, 0) AS GiaBia,
-        CAST(CASE WHEN EXISTS (
-            SELECT 1 FROM dbo.CT_PHIEUMUON ct WHERE ct.MASACH = s.MASACH
-        ) THEN 0 ELSE 1 END AS BIT) AS CoTheXoa,
-        CASE WHEN EXISTS (
-            SELECT 1 FROM dbo.CT_PHIEUMUON ct WHERE ct.MASACH = s.MASACH
-        ) THEN N'Cuốn sách đã có lịch sử mượn/trả nên không thể xóa.'
-          ELSE N'' END AS LyDoKhongDuocXoa
+        CAST(CASE WHEN ls.CoLichSu = 1 THEN 0 ELSE 1 END AS BIT) AS CoTheXoa,
+        CASE WHEN ls.CoLichSu = 1
+             THEN N'Cuốn sách đã có lịch sử mượn/trả nên không thể xóa.'
+             ELSE N'' END AS LyDoKhongDuocXoa
     FROM dbo.SACH s
     INNER JOIN dbo.ISBN i ON s.ISBN = i.ISBN
     LEFT JOIN dbo.THELOAI tl ON i.MATL = tl.MATL
@@ -497,6 +494,12 @@ BEGIN
         JOIN dbo.TACGIA tg ON tgs.MATACGIA = tg.MATACGIA
         WHERE tgs.ISBN = s.ISBN
     ) AS au
+    /* Loan history is looked up once and used by both CoTheXoa and LyDoKhongDuocXoa. */
+    OUTER APPLY (
+        SELECT TOP (1) 1 AS CoLichSu
+        FROM dbo.CT_PHIEUMUON ct
+        WHERE ct.MASACH = s.MASACH
+    ) AS ls
     WHERE s.MASACH LIKE @Pattern
        OR i.TENSACH LIKE @Pattern
        OR s.ISBN LIKE @Pattern
@@ -706,18 +709,21 @@ BEGIN
 END;
 GO
 
-/* Add a title and (optionally) its main author in one transaction. */
+/* Add a title and (optionally) its main author in one transaction.
+   Text parameters are wider than their columns on purpose: SQL Server silently cuts a
+   value to its parameter size, so NVARCHAR(5) would store '13x20' for '13x20cm'.
+   The LEN checks below reject it instead. */
 CREATE OR ALTER PROCEDURE dbo.sp_DauSach_Them
     @ISBN        VARCHAR(20),
-    @TENSACH     NVARCHAR(100),
-    @KHOSACH     NVARCHAR(5)   = NULL,
-    @NOIDUNG     NVARCHAR(300) = NULL,
+    @TENSACH     NVARCHAR(4000),
+    @KHOSACH     NVARCHAR(4000) = NULL,
+    @NOIDUNG     NVARCHAR(4000) = NULL,
     @SOTRANG     INT           = NULL,
     @GIA         BIGINT        = NULL,
-    @HINHANHPATH NVARCHAR(50)  = NULL,
+    @HINHANHPATH NVARCHAR(4000) = NULL,
     @NGAYXUATBAN SMALLDATETIME = NULL,
     @LANXUATBAN  INT           = 1,
-    @NHAXB       NVARCHAR(100) = NULL,
+    @NHAXB       NVARCHAR(4000) = NULL,
     @MANGONNGU   INT           = NULL,
     @MATL        CHAR(5)       = NULL,
     @MATACGIA    INT           = NULL
@@ -735,6 +741,20 @@ BEGIN
         THROW 53112, N'Tên đầu sách không được để trống!', 1;
     IF @GIA < 0
         THROW 53113, N'Giá bìa không được âm!', 1;
+    IF LEN(@TENSACH) > 100
+        THROW 53116, N'Tên đầu sách tối đa 100 ký tự!', 1;
+    IF LEN(@KHOSACH) > 5
+        THROW 53116, N'Khổ sách tối đa 5 ký tự!', 1;
+    IF LEN(@NHAXB) > 100
+        THROW 53116, N'Nhà xuất bản tối đa 100 ký tự!', 1;
+    IF LEN(@NOIDUNG) > 300
+        THROW 53116, N'Nội dung tóm tắt tối đa 300 ký tự!', 1;
+    IF @SOTRANG <= 0
+        THROW 53117, N'Số trang phải lớn hơn 0!', 1;
+    IF @LANXUATBAN <= 0
+        THROW 53117, N'Lần xuất bản phải lớn hơn 0!', 1;
+    IF LEN(@HINHANHPATH) > 50
+        THROW 53116, N'Đường dẫn hình ảnh tối đa 50 ký tự!', 1;
     IF @MATL IS NULL OR @MANGONNGU IS NULL
         THROW 53114, N'Vui lòng chọn thể loại và ngôn ngữ cho đầu sách!', 1;
 
@@ -759,18 +779,19 @@ BEGIN
 END;
 GO
 
-/* Edit a title (ISBN key unchanged) and replace its main author, in one transaction. */
+/* Edit a title (ISBN key unchanged) and replace its main author, in one transaction.
+   Text parameters are wide for the same reason as in sp_DauSach_Them. */
 CREATE OR ALTER PROCEDURE dbo.sp_DauSach_CapNhat
     @ISBN       VARCHAR(20),
-    @TENSACH    NVARCHAR(100),
+    @TENSACH    NVARCHAR(4000),
     @GIA        BIGINT        = NULL,
     @MATL       CHAR(5)       = NULL,
     @MANGONNGU  INT           = NULL,
-    @NHAXB      NVARCHAR(100) = NULL,
+    @NHAXB      NVARCHAR(4000) = NULL,
     @SOTRANG    INT           = NULL,
-    @KHOSACH    NVARCHAR(5)   = NULL,
+    @KHOSACH    NVARCHAR(4000) = NULL,
     @LANXUATBAN INT           = 1,
-    @NOIDUNG    NVARCHAR(300) = NULL,
+    @NOIDUNG    NVARCHAR(4000) = NULL,
     @MATACGIA   INT           = NULL
 AS
 BEGIN
@@ -784,6 +805,18 @@ BEGIN
         THROW 53112, N'Tên đầu sách không được để trống!', 1;
     IF @GIA < 0
         THROW 53113, N'Giá bìa không được âm!', 1;
+    IF LEN(@TENSACH) > 100
+        THROW 53116, N'Tên đầu sách tối đa 100 ký tự!', 1;
+    IF LEN(@KHOSACH) > 5
+        THROW 53116, N'Khổ sách tối đa 5 ký tự!', 1;
+    IF LEN(@NHAXB) > 100
+        THROW 53116, N'Nhà xuất bản tối đa 100 ký tự!', 1;
+    IF LEN(@NOIDUNG) > 300
+        THROW 53116, N'Nội dung tóm tắt tối đa 300 ký tự!', 1;
+    IF @SOTRANG <= 0
+        THROW 53117, N'Số trang phải lớn hơn 0!', 1;
+    IF @LANXUATBAN <= 0
+        THROW 53117, N'Lần xuất bản phải lớn hơn 0!', 1;
 
     BEGIN TRY
         BEGIN TRANSACTION;
