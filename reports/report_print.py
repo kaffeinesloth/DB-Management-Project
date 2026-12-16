@@ -28,6 +28,10 @@ CITY = "TP. Hồ Chí Minh"
 # Cột không đưa lên bản in (rộng, ít giá trị khi in giấy).
 HIDDEN_ON_PAPER = {"EMAILDG"}
 NUMBER_KEYS = {"SOBANSAO", "SOLUOTMUON", "SODOCGIA", "SONGAYQUAHAN", "XEPHANG", "TIENPHAT"}
+# Short codes stay on one line ("Kệ A1", not "Kệ" above "A1"); only long text wraps.
+CODE_KEYS = {"MADG", "MAPHIEU", "MASACH", "ISBN", "KE", "VITRI", "DIENTHOAI"}
+# Long free-text columns; a report with three or more of them is printed landscape.
+TEXT_KEYS = {"HOTENDG", "TENSACH", "THELOAI", "VITRI", "LYDO"}
 
 
 def vietnamese_date_line(day: date, city: str = CITY) -> str:
@@ -50,6 +54,8 @@ def _cell(key: str, value: Any) -> str:
         return f'<td class="num">{text}</td>'
     if isinstance(value, (date, datetime)):
         return f'<td class="center">{text}</td>'
+    if key in CODE_KEYS:
+        return f'<td class="code">{text}</td>'
     return f"<td>{text}</td>"
 
 
@@ -117,6 +123,14 @@ def _overdue_table(result: ReportResult) -> str:
     return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
 
 
+def _is_landscape(result: ReportResult, grouped: bool) -> bool:
+    if grouped:
+        return False
+    cols = _visible(result)
+    keys = result.keys or [""] * len(result.columns)
+    return len(cols) > 7 or sum(keys[i] in TEXT_KEYS for i in cols) >= 3
+
+
 def _period_line(result: ReportResult) -> str:
     if result.period:
         start, end = result.period
@@ -134,10 +148,12 @@ def render_html(
     created = created or date.today()
     grouped = result.keys[:1] == ["MADG"] and "TIENPHAT" in result.keys
     table = _overdue_table(result) if grouped else _flat_table(result)
-    landscape = len(_visible(result)) > 7 and not grouped
+    landscape = _is_landscape(result, grouped)
     title = result.title.split(" - ")[0].split(" tính đến ")[0]
     subtitle = result.title[len(title):].strip(" -")
     period = _period_line(result)
+    if result.period and subtitle == "{:%d/%m/%Y} - {:%d/%m/%Y}".format(*result.period):
+        subtitle = ""          # same dates as the "Từ ngày ... đến ngày ..." line below
     summary = f'<p class="summary">Tóm tắt: {html.escape(result.summary)}</p>' if result.summary else ""
     creator = html.escape(creator_name or "")
     creator_code = f"<div class=\"muted\">Mã NV: {html.escape(str(creator_id))}</div>" if creator_id else ""
@@ -166,6 +182,7 @@ def render_html(
   .stt {{ width: 9mm; text-align: center; }}
   .num {{ text-align: right; white-space: nowrap; }}
   .center {{ text-align: center; white-space: nowrap; }}
+  .code {{ white-space: nowrap; }}
   .empty {{ font-style: italic; padding: 10px; }}
   .group td {{ background: #fafafa; }}
   .subtotal td {{ font-style: italic; text-align: right; }}
