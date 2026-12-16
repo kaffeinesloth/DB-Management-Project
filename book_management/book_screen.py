@@ -16,6 +16,7 @@ import customtkinter as ctk
 
 import ctk_patch  # noqa: F401
 from book_management.book_actions import SachDAO
+from fit_table import TREE_FONT, Column, FitTable
 from database import CURRENT_SESSION
 from ui_state import FormMode, FormStateController, build_command_bar, confirm_exit
 
@@ -23,29 +24,40 @@ ENTITY_COPY = "Cuốn sách (SACH)"
 ENTITY_TITLE = "Đầu sách (ISBN)"
 CONDITIONS = {"Tốt": 1, "Hư hỏng": 0}
 
-COPY_TREE_SPEC = (
-    ("MASACH", "Mã Sách", 75, "center"),
-    ("ISBN", "ISBN", 85, "center"),
-    ("TENSACH", "Tên Đầu Sách", 180, "w"),
-    ("THELOAI", "Thể Loại", 110, "w"),
-    ("HOTENTG", "Tác Giả", 120, "w"),
-    ("ViTri", "Vị Trí Kệ", 110, "center"),
-    ("GiaBia", "Giá Bìa (VNĐ)", 95, "e"),
-    ("TINHTRANG", "Tình Trạng", 90, "center"),
-    ("CHOMUON", "Cho Mượn", 95, "center"),
+# Columns fit the table's width (see fit_table.py): fixed ones are never cut, flexible
+# ones share the rest and end in "…", optional ones appear only when there is room.
+COPY_COLUMNS = (
+    Column("MASACH", "Mã Sách", "center"),
+    Column("ISBN", "ISBN", "center", optional=True),
+    Column("TENSACH", "Tên Đầu Sách", weight=3, min_width=110),
+    Column("THELOAI", "Thể Loại", weight=2, min_width=70),
+    Column("HOTENTG", "Tác Giả", weight=2, min_width=80),
+    Column("KE", "Kệ", "center"),
+    Column("GiaBia", "Giá Bìa (đ)", "e"),
+    Column("TRANGTHAI", "Trạng Thái", "center"),
 )
 
-TITLE_TREE_SPEC = (
-    ("ISBN", "ISBN", 90, "center"),
-    ("TENSACH", "Tên Đầu Sách", 185, "w"),
-    ("THELOAI", "Thể Loại", 110, "w"),
-    ("HOTENTG", "Tác Giả", 125, "w"),
-    ("NGONNGU", "Ngôn Ngữ", 85, "center"),
-    ("NHAXB", "Nhà Xuất Bản", 120, "w"),
-    ("GiaBia", "Giá Bìa (VNĐ)", 95, "e"),
-    ("TongBanSao", "Tổng Cuốn", 80, "center"),
-    ("BanSaoKhaDung", "Sẵn Có", 75, "center"),
+TITLE_COLUMNS = (
+    Column("ISBN", "ISBN", "center"),
+    Column("TENSACH", "Tên Đầu Sách", weight=3, min_width=110),
+    Column("THELOAI", "Thể Loại", weight=2, min_width=70),
+    Column("HOTENTG", "Tác Giả", weight=2, min_width=80),
+    Column("NGONNGU", "Ngôn Ngữ", "center", optional=True),
+    Column("NHAXB", "Nhà Xuất Bản", weight=2, min_width=70, optional=True),
+    Column("GiaBia", "Giá Bìa (đ)", "e"),
+    Column("SANCO", "Còn / Tổng", "center"),
 )
+
+
+def money(value: Any) -> str:
+    """95000 -> "95.000", the Vietnamese format the reports use."""
+    return f"{int(value or 0):,}".replace(",", ".")
+
+
+def shelf(location: Any) -> str:
+    """"Kệ A1 - Tầng 1 - Khu A" -> "A1"; the full text shows on hover."""
+    first = str(location or "").split(" - ")[0].strip()
+    return first[3:].strip() if first.lower().startswith("kệ ") else first
 
 
 class BookScreen(ctk.CTkFrame):
@@ -108,13 +120,15 @@ class BookScreen(ctk.CTkFrame):
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("Treeview", background="#1E2229", foreground="#F3F4F6", fieldbackground="#1E2229",
-                        rowheight=30, borderwidth=0, relief="flat", font=("Segoe UI", 10))
+                        rowheight=30, borderwidth=0, relief="flat", font=TREE_FONT)
         style.map("Treeview", background=[("selected", "#2563EB")], foreground=[("selected", "#FFFFFF")])
         style.configure("Treeview.Heading", background="#111827", foreground="#F9FAFB", relief="flat",
                         borderwidth=0, font=("Segoe UI", 10, "bold"), padding=(5, 6))
 
-        columns = [col for col, *_ in COPY_TREE_SPEC]
-        self.tree = ttk.Treeview(tree_box, columns=columns, show="headings", selectmode="browse")
+        self.tree = ttk.Treeview(tree_box, columns=[c.key for c in COPY_COLUMNS], show="headings",
+                                 selectmode="browse")
+        hsb = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
+        self.table = FitTable(self.tree, hsb)
         self._configure_tree_columns()
         self.tree.tag_configure("oddrow", background="#1E2229", foreground="#F3F4F6")
         self.tree.tag_configure("evenrow", background="#242830", foreground="#F3F4F6")
@@ -122,7 +136,6 @@ class BookScreen(ctk.CTkFrame):
         self.tree.tag_configure("damaged", background="#382226", foreground="#F87171")
         self.tree.tag_configure("empty_copies", background="#1E293B", foreground="#93C5FD")
         vsb = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
-        hsb = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
         vsb.grid(row=0, column=1, sticky="ns")
@@ -228,13 +241,8 @@ class BookScreen(ctk.CTkFrame):
         return self.forms.get(self.entity)
 
     def _configure_tree_columns(self) -> None:
-        spec = COPY_TREE_SPEC if self.entity == ENTITY_COPY else TITLE_TREE_SPEC
-        self.tree.delete(*self.tree.get_children())
         self.records.clear()
-        self.tree.configure(columns=[col for col, *_ in spec], displaycolumns="#all")
-        for col, heading, width, align in spec:
-            self.tree.heading(col, text=heading, anchor=align)
-            self.tree.column(col, width=width, minwidth=40, anchor=align)
+        self.table.set_columns(COPY_COLUMNS if self.entity == ENTITY_COPY else TITLE_COLUMNS)
         if hasattr(self, "lbl_header"):
             self.lbl_header.configure(
                 text="DANH MỤC CUỐN SÁCH THƯ VIỆN"
@@ -317,7 +325,7 @@ class BookScreen(ctk.CTkFrame):
         self.forms[ENTITY_TITLE].defaults.update(THELOAI=first("tl"), TACGIA=first("tg"), NGONNGU=first("nn"))
 
     def display_records(self, records):
-        self.tree.delete(*self.tree.get_children())
+        self.table.clear()
         self.records.clear()
         if self.entity == ENTITY_COPY:
             for idx, r in enumerate(records):
@@ -327,12 +335,13 @@ class BookScreen(ctk.CTkFrame):
                 good, borrowed = r.get("TINHTRANG") == 1, r.get("CHOMUON") == 1
                 tag = "damaged" if not good else ("borrowed" if borrowed else ("oddrow" if idx % 2 else "evenrow"))
                 self.records[iid] = r
-                self.tree.insert("", "end", iid=iid, tags=(tag,), values=(
+                status = ("Hư hỏng · Đang mượn" if borrowed else "Hư hỏng") if not good else (
+                    "Đang mượn" if borrowed else "Sẵn sàng")
+                self.table.insert(iid, (
                     r.get("MASACH"), str(r.get("ISBN", "")).strip(), r.get("TENSACH"),
                     r.get("THELOAI") or "Chưa phân loại", r.get("HOTENTG") or "Chưa rõ",
-                    r.get("ViTri"), f"{r.get('GiaBia', 0):,}",
-                    "Tốt" if good else "Hư hỏng", "Đang mượn" if borrowed else "Sẵn có",
-                ))
+                    shelf(r.get("ViTri")), money(r.get("GiaBia")), status,
+                ), tags=(tag,), tips={"KE": r.get("ViTri") or ""})
             self.lbl_count.configure(text=f"Tổng: {len(self.records)} cuốn sách")
         else:
             for idx, r in enumerate(records):
@@ -344,12 +353,13 @@ class BookScreen(ctk.CTkFrame):
                 gia = int(r.get("GiaBia") if r.get("GiaBia") is not None else (r.get("GIA") or 0))
                 tag = "empty_copies" if tong == 0 else ("oddrow" if idx % 2 else "evenrow")
                 self.records[iid] = r
-                self.tree.insert("", "end", iid=iid, tags=(tag,), values=(
+                self.table.insert(iid, (
                     iid, r.get("TENSACH"), r.get("THELOAI") or "Chưa phân loại",
                     r.get("HOTENTG") or "Chưa rõ", r.get("NGONNGU") or "Chưa rõ",
-                    r.get("NHAXB") or "", f"{gia:,}", tong, san_co,
-                ))
+                    r.get("NHAXB") or "", money(gia), f"{san_co} / {tong}",
+                ), tags=(tag,), tips={"SANCO": f"{san_co} cuốn sẵn có trên tổng {tong} cuốn"})
             self.lbl_count.configure(text=f"Tổng: {len(self.records)} đầu sách")
+        self.table.refit()
         for form in self.forms.values():
             form.clear()
         if self.form:

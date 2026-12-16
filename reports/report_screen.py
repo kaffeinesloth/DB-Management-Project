@@ -10,6 +10,7 @@ import customtkinter as ctk
 import pyodbc
 
 from database import CURRENT_SESSION
+from fit_table import Column, FitTable
 from reports import report_actions as actions
 from reports import report_print
 
@@ -19,6 +20,33 @@ PERIOD_TYPES = ("Tháng", "Quý", "Năm")
 KPI_COLOR = "#3B82F6"
 ERROR_COLOR = ("#b3261e", "#f2b8b5")
 TEXT_COLOR = ("gray10", "gray90")
+
+# How each report column fits the window (see fit_table.py). Keyed by the SP column
+# name; columns not listed are fixed width, left-aligned, never cut.
+COLUMN_FIT = {
+    "HOTENDG": dict(weight=2, min_width=90),
+    "EMAILDG": dict(weight=2, min_width=90, optional=True),
+    "TENSACH": dict(weight=3, min_width=110),
+    "THELOAI": dict(weight=1, min_width=80),
+    "VITRI": dict(weight=1, min_width=80),
+    "LYDO": dict(weight=2, min_width=100),
+    "Chỉ tiêu": dict(weight=1, min_width=200),
+    "MADG": dict(align="center"), "MAPHIEU": dict(align="center"),
+    "MASACH": dict(align="center"), "KE": dict(align="center"),
+    "XEPHANG": dict(align="center"), "SOBANSAO": dict(align="center"),
+    "SOLUOTMUON": dict(align="center"), "SODOCGIA": dict(align="center"),
+    "SONGAYQUAHAN": dict(align="center"), "TIENPHAT": dict(align="e"),
+}
+
+
+def report_columns(result: actions.ReportResult) -> list[Column]:
+    keys = list(result.keys or [])
+    columns = []
+    for i, label in enumerate(result.columns):
+        key = keys[i] if i < len(keys) else None
+        fit = COLUMN_FIT.get(key) or COLUMN_FIT.get(label, {})
+        columns.append(Column(label, label, **{"align": "w", **fit}))
+    return columns
 
 
 class ReportScreen(ctk.CTkFrame):
@@ -66,25 +94,31 @@ class ReportScreen(ctk.CTkFrame):
         ctk.CTkButton(controls, text="Xem báo cáo", width=120, command=self.refresh).pack(
             side="left", padx=(0, 8)
         )
-        self.export_button = ctk.CTkButton(
-            controls, text="Xuất CSV", width=110, state="disabled", command=self.export
-        )
-        self.export_button.pack(side="left", padx=(0, 8))
-        self.print_button = ctk.CTkButton(
-            controls, text="In báo cáo", width=110, state="disabled", command=self.print_report
-        )
-        self.print_button.pack(side="left")
 
         self._on_period_type("Quý", initial_month=today.month, run=False)
 
         self.tabs = ctk.CTkTabview(self, command=self.run_report)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=(0, 6))
         self.tables: dict[str, ttk.Treeview] = {}
+        self.fits: dict[str, FitTable] = {}
         for name in TABS:
-            self.tables[name] = self._make_table(self.tabs.add(name))
+            self.tables[name] = self._make_table(self.tabs.add(name), name)
 
-        self.status = ctk.CTkLabel(self, text="", anchor="w", justify="left")
-        self.status.pack(fill="x", padx=14, pady=(0, 10))
+        # Export and print act on the report shown, so they sit beside its summary line;
+        # in the top row they did not fit a 1260 px window.
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.pack(fill="x", padx=12, pady=(0, 10))
+        self.print_button = ctk.CTkButton(
+            footer, text="In báo cáo", width=110, state="disabled", command=self.print_report
+        )
+        self.print_button.pack(side="right")
+        self.export_button = ctk.CTkButton(
+            footer, text="Xuất CSV", width=110, state="disabled", command=self.export
+        )
+        self.export_button.pack(side="right", padx=(0, 8))
+        self.status = ctk.CTkLabel(footer, text="", anchor="w", justify="left")
+        self.status.pack(side="left", fill="x", expand=True, padx=(2, 12))
+        self.status.bind("<Configure>", lambda e: self.status.configure(wraplength=max(200, e.width)))
 
         self.after(50, self.refresh)
 
@@ -172,7 +206,7 @@ class ReportScreen(ctk.CTkFrame):
 
     # ----- table ------------------------------------------------------------
 
-    def _make_table(self, parent) -> ttk.Treeview:
+    def _make_table(self, parent, name: str) -> ttk.Treeview:
         frame = ctk.CTkFrame(parent, fg_color="transparent")
         frame.pack(fill="both", expand=True)
         table = ttk.Treeview(frame, show="headings")
@@ -184,23 +218,19 @@ class ReportScreen(ctk.CTkFrame):
         horizontal.grid(row=1, column=0, sticky="ew")
         frame.grid_rowconfigure(0, weight=1)
         frame.grid_columnconfigure(0, weight=1)
+        self.fits[name] = FitTable(table, horizontal)
         return table
 
-    def _fill_table(self, table: ttk.Treeview, result: actions.ReportResult) -> None:
-        table.delete(*table.get_children())
-        table.configure(columns=result.columns)
-        wide_columns = ("Tên sách", "Độc giả", "Email", "Chỉ tiêu", "Thể loại")
-        for column in result.columns:
-            wide = column in wide_columns
-            table.heading(column, text=column, anchor="w")
-            table.column(column, width=220 if wide else 105, minwidth=60, stretch=wide, anchor="w")
+    def _fill_table(self, name: str, result: actions.ReportResult) -> None:
+        fit = self.fits[name]
+        fit.set_columns(report_columns(result))
         keys = list(result.keys or [])
-        for row in result.rows:
-            cells = [
+        for index, row in enumerate(result.rows):
+            fit.insert(str(index), [
                 actions.format_value(value, keys[i] if i < len(keys) else None)
                 for i, value in enumerate(row)
-            ]
-            table.insert("", "end", values=cells)
+            ])
+        fit.refit()
 
     # ----- actions ----------------------------------------------------------
 
@@ -235,7 +265,7 @@ class ReportScreen(ctk.CTkFrame):
             return
 
         self._result = result
-        self._fill_table(self.tables[tab], result)
+        self._fill_table(tab, result)
         self.export_button.configure(state="normal")
         self.print_button.configure(state="normal")
         text = result.title + (f"  -  {result.summary}" if result.summary else "")

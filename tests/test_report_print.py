@@ -73,6 +73,32 @@ class ReportPrintTests(unittest.TestCase):
         self.assertNotIn("09:00", page)
         self.assertIn("20.000", page)
 
+    def stock_review(self):
+        return ReportResult(
+            title="Sách cần xem xét thanh lý - 01/10/2026 - 31/12/2026",
+            columns=["Mã sách", "ISBN", "Tên sách", "Kệ", "Vị trí", "Lần mượn cuối", "Lý do"],
+            keys=["MASACH", "ISBN", "TENSACH", "KE", "VITRI", "LANMUONCUOI", "LYDO"],
+            rows=[("S0001", "9786041001", "Mắt biếc", "Kệ A1", "Tầng 1 - Khu A",
+                   date(2026, 8, 1), "Không có độc giả mượn")],
+            period=(date(2026, 10, 1), date(2026, 12, 31)),
+        )
+
+    def test_short_codes_stay_on_one_line(self):
+        page = render_html(self.stock_review(), "X", date(2026, 12, 16))
+        for code in ("S0001", "9786041001", "Kệ A1", "Tầng 1 - Khu A"):
+            self.assertIn(f'<td class="code">{code}</td>', page)
+        self.assertIn("<td>Mắt biếc</td>", page)          # long text may still wrap
+
+    def test_text_heavy_report_prints_landscape(self):
+        self.assertIn("size: A4 landscape", render_html(self.stock_review(), "X", date(2026, 12, 16)))
+        self.assertIn("size: A4 portrait", render_html(overdue_result(), "X", date(2026, 12, 16)))
+
+    def test_period_is_printed_once(self):
+        page = render_html(self.stock_review(), "X", date(2026, 12, 16))
+        lines = re.findall(r'<p class="sub">(.*?)</p>', page)
+        self.assertEqual(lines, ["Từ ngày 01/10/2026 đến ngày 31/12/2026"])
+        self.assertIn("Từ ngày 01/10/2026 đến ngày 31/12/2026", page)
+
     def test_empty_report(self):
         result = ReportResult(title="Sách cần xem xét thanh lý - Năm 2026",
                               columns=["Mã sách"], keys=["MASACH"], rows=[])
