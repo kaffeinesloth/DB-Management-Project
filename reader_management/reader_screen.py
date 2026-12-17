@@ -22,7 +22,8 @@ from reader_management.reader_actions import DocGiaDAO
 from ui_state import FormMode, FormStateController, build_command_bar
 
 AUTO_ID = "(tự động)"
-DURATIONS = {"6 tháng": 6, "12 tháng (1 năm)": 12, "24 tháng (2 năm)": 24, "36 tháng (3 năm)": 36}
+DEFAULT_DURATION = "12 tháng (1 năm)"
+DURATIONS = {"6 tháng": 6, DEFAULT_DURATION: 12, "24 tháng (2 năm)": 24, "36 tháng (3 năm)": 36}
 
 
 class ReaderScreen(ctk.CTkFrame):
@@ -62,16 +63,20 @@ class ReaderScreen(ctk.CTkFrame):
         search.grid(row=1, column=0, padx=15, pady=(0, 10), sticky="ew")
         search.grid_columnconfigure(0, weight=1)
         self.txt_search = ctk.CTkEntry(search, height=36,
-                                       placeholder_text="Nhập Mã ĐG, Tên, CMND/CCCD, SĐT hoặc Email...")
+                                       placeholder_text="Mã ĐG, Họ và tên, CMND/CCCD, SĐT hoặc Email...")
         self.txt_search.grid(row=0, column=0, padx=(0, 10), sticky="ew")
         self.txt_search.bind("<Return>", lambda e: self.handle_search())
+        self.btn_clear_search = ctk.CTkButton(search, text="×", width=36, height=36,
+                                             fg_color="#4B5563", hover_color="#374151",
+                                             command=self.load_data)
+        self.btn_clear_search.grid(row=0, column=1, padx=(0, 6))
         self.btn_search = ctk.CTkButton(search, text="Tìm kiếm", width=90, height=36,
                                         command=self.handle_search)
-        self.btn_search.grid(row=0, column=1, padx=(0, 6))
+        self.btn_search.grid(row=0, column=2, padx=(0, 6))
         self.btn_refresh = ctk.CTkButton(search, text="Làm mới", width=80, height=36,
                                          fg_color="#4B5563", hover_color="#374151",
                                          command=self.load_data)
-        self.btn_refresh.grid(row=0, column=2)
+        self.btn_refresh.grid(row=0, column=3)
 
         tree_box = ctk.CTkFrame(left, fg_color="#1E2229", corner_radius=8)
         tree_box.grid(row=2, column=0, padx=15, pady=(0, 10), sticky="nsew")
@@ -126,7 +131,7 @@ class ReaderScreen(ctk.CTkFrame):
 
         self.state.buttons = self.buttons
         self.state.view_only_widgets = [self.btn_extend, self.btn_toggle_status, self.btn_replace,
-                                        self.btn_search, self.btn_refresh, self.txt_search]
+                                        self.btn_clear_search, self.btn_search, self.btn_refresh, self.txt_search]
 
     def _apply_tree_style(self):
         style = ttk.Style()
@@ -166,7 +171,7 @@ class ReaderScreen(ctk.CTkFrame):
             self.fields[key] = ctk.CTkEntry(right, placeholder_text=placeholder, height=34)
             self.fields[key].pack(fill="x", pady=(2, 6))
 
-        entry("MADG", "Mã độc giả (khóa chính)")
+        entry("MADG", "Mã độc giả")
         entry("HODG", "Họ đệm *", "Ví dụ: Nguyễn Văn")
         entry("TENDG", "Tên độc giả *", "Ví dụ: An")
         entry("SOCMND", "Số CMND / CCCD *", "9 hoặc 12 chữ số")
@@ -178,7 +183,7 @@ class ReaderScreen(ctk.CTkFrame):
         ctk.CTkLabel(row, text="Giới tính", font=ctk.CTkFont(size=12)).grid(row=0, column=0, sticky="w")
         self.fields["GIOITINH"] = ctk.CTkComboBox(row, values=["Nam", "Nữ"], height=34, width=90)
         self.fields["GIOITINH"].grid(row=1, column=0, padx=(0, 6), sticky="ew")
-        ctk.CTkLabel(row, text="Ngày sinh (dd/MM/yyyy)", font=ctk.CTkFont(size=12)).grid(
+        ctk.CTkLabel(row, text="Ngày sinh (dd/MM/yyyy) *", font=ctk.CTkFont(size=12)).grid(
             row=0, column=1, sticky="w")
         self.fields["NGAYSINH"] = ctk.CTkEntry(row, placeholder_text="VD: 15/05/2002", height=34)
         self.fields["NGAYSINH"].grid(row=1, column=1, sticky="ew")
@@ -186,16 +191,11 @@ class ReaderScreen(ctk.CTkFrame):
         ctk.CTkLabel(right, text="", height=4).pack()
         entry("DIENTHOAI", "Số điện thoại", "Ví dụ: 0912345678")
         entry("EMAILDG", "Địa chỉ Email", "Ví dụ: docgia@gmail.com")
-        entry("DIACHI", "Địa chỉ liên hệ", "Số nhà, đường, quận/huyện...")
+        entry("DIACHI", "Địa chỉ liên hệ *", "Số nhà, đường, quận/huyện...")
 
-        ctk.CTkLabel(right, text="Thời hạn thẻ (chỉ khi cấp mới)", font=ctk.CTkFont(size=12)).pack(anchor="w")
+        ctk.CTkLabel(right, text="Thời hạn thẻ", font=ctk.CTkFont(size=12)).pack(anchor="w")
         self.fields["THOIHAN"] = ctk.CTkComboBox(right, values=list(DURATIONS), height=34)
         self.fields["THOIHAN"].pack(fill="x", pady=(2, 10))
-
-        ctk.CTkLabel(right, justify="left", text_color="#9CA3AF", font=ctk.CTkFont(size=11),
-                     text="Quy định:\n- Ngày làm thẻ tự động lấy ngày hiện tại.\n"
-                          "- Độc giả được mượn tối đa 3 cuốn sách.\n- Thời hạn mượn 30 ngày/lần.").pack(
-            anchor="w", pady=(0, 15))
 
         form_actions = ctk.CTkFrame(right_panel, fg_color="transparent")
         form_actions.grid(row=1, column=0, padx=12, pady=(4, 12), sticky="ew")
@@ -221,7 +221,7 @@ class ReaderScreen(ctk.CTkFrame):
             buttons=self.buttons,               # list commands are added in create_left_panel
             key_fields=("MADG", "THOIHAN"),    # PK + card term cannot change when editing
             locked_always=("MADG",),           # IDENTITY: never typed by the user
-            defaults={"MADG": AUTO_ID, "GIOITINH": "Nam", "THOIHAN": "12 tháng (1 năm)"},
+            defaults={"MADG": AUTO_ID, "GIOITINH": "Nam"},
             on_mode_change=self._on_mode_change,
         )
 
@@ -297,11 +297,13 @@ class ReaderScreen(ctk.CTkFrame):
         return self.records.get(selection[0]) if selection else None
 
     def _record_to_form(self, r: Dict[str, Any]) -> Dict[str, Any]:
+        issue = r.get("NgayLamThe") or "—"
+        expiry = r.get("NgayHetHan") or "—"
         return {
             "MADG": r.get("MADG"), "HODG": r.get("HODG"), "TENDG": r.get("TENDG"),
             "SOCMND": r.get("SOCMND"), "GIOITINH": "Nam" if r.get("GIOITINH") == 1 else "Nữ",
             "NGAYSINH": r.get("NgaySinh") or "", "DIENTHOAI": r.get("DIENTHOAI"),
-            "EMAILDG": r.get("EMAILDG"), "DIACHI": r.get("DIACHI"), "THOIHAN": "",
+            "EMAILDG": r.get("EMAILDG"), "DIACHI": r.get("DIACHI"), "THOIHAN": f"{issue} – {expiry}",
         }
 
     def _on_select(self, _event=None):
@@ -310,6 +312,8 @@ class ReaderScreen(ctk.CTkFrame):
         record = self._selected()
         if record:
             self.state.fill(self._record_to_form(record))
+        else:
+            self.state.clear()
         self._apply_delete_availability(record)
 
     def _apply_delete_availability(self, record: Optional[Dict[str, Any]] = None) -> None:
@@ -354,6 +358,7 @@ class ReaderScreen(ctk.CTkFrame):
     # ------------------------------------------------------------ commands
     def on_add(self):
         self.state.to_add()
+        self.state.fill({"THOIHAN": DEFAULT_DURATION})
 
     def on_edit(self):
         record = self._selected()
@@ -371,7 +376,7 @@ class ReaderScreen(ctk.CTkFrame):
         try:
             data = self._read_form()
             if self.state.mode is FormMode.ADD:
-                months = DURATIONS.get(self.state.values()["THOIHAN"], 12)
+                months = DURATIONS.get(self.state.values()["THOIHAN"], DURATIONS[DEFAULT_DURATION])
                 issue = datetime.now()
                 data = DocGiaDAO.validate_reader_data({
                     **data, "NGAYLAMTHE": issue,
@@ -483,6 +488,12 @@ class ReaderScreen(ctk.CTkFrame):
             return
         if record.get("HOATDONG") != 1:
             messagebox.showwarning("Thẻ đã khóa", "Thẻ này đã bị khóa và không thể cấp lại lần nữa.")
+            return
+        if not record.get("NgaySinh") or not (record.get("DIACHI") or "").strip():
+            messagebox.showwarning(
+                "Thiếu thông tin",
+                "Hãy bổ sung ngày sinh và địa chỉ liên hệ trên thẻ hiện tại trước khi cấp lại!",
+            )
             return
         name = f"{record['HODG']} {record['TENDG']}"
         if not messagebox.askyesno(

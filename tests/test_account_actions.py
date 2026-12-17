@@ -218,6 +218,16 @@ class ServerSideAccountCallsTests(unittest.TestCase):
             "EXEC dbo.sp_DanhSachTaiKhoanNhanVien @ChuaCoTaiKhoan=?", 1)
         self.assertEqual([r["MANV"] for r in rows], [4])
 
+    def test_employee_search_passes_keyword_to_sql_server(self):
+        from account_management.account_actions import list_employee_accounts
+        conn, cursor = self._connection()
+        cursor.fetchall.return_value = [(4, "Lê Hoa", "hoa@x.vn", 1, "nv_hoa", "THUTHU")]
+        with patch("account_management.account_actions.get_connection", return_value=conn):
+            rows = list_employee_accounts("  Lê Hoa  ")
+        cursor.execute.assert_called_once_with(
+            "EXEC dbo.sp_DanhSachTaiKhoanNhanVien @Keyword=?", "Lê Hoa")
+        self.assertEqual([r["MANV"] for r in rows], [4])
+
 
 class SqlErrorCodeTests(unittest.TestCase):
     def test_extracts_native_codes(self):
@@ -307,7 +317,8 @@ class AccountScreenDynamicButtonsTests(unittest.TestCase):
             {"MANV": 4, "HoTen": "Phạm Nam", "Email": "n@lib.local",
              "DaCoTaiKhoan": False, "LoginName": "", "RoleName": ""},
             {"MANV": 5, "HoTen": "Võ Oanh", "Email": "o@lib.local",
-             "DaCoTaiKhoan": False, "LoginName": "", "RoleName": ""},
+             "DaCoTaiKhoan": False, "LoginName": "", "RoleName": "",
+             "DIACHI": "Quận 5", "DIENTHOAI": "0912345678"},
         ]
         mock_list_all.return_value = sample_rows
         mock_list_eligible.return_value = [r for r in sample_rows if not r["DaCoTaiKhoan"]]
@@ -335,9 +346,32 @@ class AccountScreenDynamicButtonsTests(unittest.TestCase):
             self.assertEqual(screen.btn_delete.cget("state"), "disabled")
             self.assertEqual(screen.btn_reset.cget("state"), "disabled")
 
-            with patch.object(screen, "_open_create_account_dialog") as open_dialog:
-                screen.on_add()
-                open_dialog.assert_called_once_with("5 - Võ Oanh")
+            screen.on_add()
+            self.assertEqual(screen.employee_picker.get(), "5 - Võ Oanh")
+            self.assertEqual(screen.profile_values["DIACHI"].cget("text"), "Quận 5")
+            self.assertEqual(str(screen.tree.cget("selectmode")), "none")
+            screen.login_entry.insert(0, "nv_oanh")
+            screen.password_entry.insert(0, "test-password")
+            with patch("account_management.account_screen.create_employee_account") as create_account, \
+                 patch("account_management.account_screen.messagebox.showinfo"):
+                screen.btn_save.invoke()
+            create_account.assert_called_once_with(5, "nv_oanh", "test-password", "THUTHU")
+            self.assertEqual(screen.password_entry.get(), "")
+            self.assertEqual(str(screen.tree.cget("selectmode")), "browse")
+
+            screen.tree.selection_set("1")
+            screen._on_select()
+            screen.on_edit()
+            self.assertFalse(screen.login_form.grid_info())
+            self.assertEqual(screen.role_option.get(), "Thủ thư")
+            screen._show_profile()
+            self.assertEqual(screen.tree.selection(), ("1",))
+
+            screen.open_new_employee_form()
+            self.assertTrue(screen.employee_form.grid_info())
+            self.assertFalse(screen.profile.grid_info())
+            screen._show_profile()
+            self.assertEqual(screen.profile_values["HoTen"].cget("text"), "Nguyễn Hương")
         finally:
             screen.destroy()
 

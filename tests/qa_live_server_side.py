@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import traceback
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,22 +97,24 @@ def main():
     check("sp_DocGia_DanhSachHoatDong: only active, ascending", active_readers_server_filtered)
 
     def search_matches_server():
-        first = DocGiaDAO.get_all()[0]
+        first = DocGiaDAO.get_all()[-1]
         hits = DocGiaDAO.search(str(first["SOCMND"]))
         assert any(h["MADG"] == first["MADG"] for h in hits)
+        assert DocGiaDAO.search(str(first["MADG"]))[0]["MADG"] == first["MADG"]
         assert DocGiaDAO.search("zzz_no_such_reader_zzz") == []
-    check("sp_DocGia_DanhSach: search by CMND / no match", search_matches_server)
+    check("sp_DocGia_DanhSach: search by CMND / exact card ID / no match", search_matches_server)
 
     def reader_lifecycle():
-        from datetime import datetime
         new_id = DocGiaDAO.insert({
             "HODG": "QA Tự", "TENDG": "Động", "SOCMND": "990011223344",
             "EMAILDG": "qa.auto@example.com", "GIOITINH": 1,
-            "NGAYSINH": datetime(2000, 2, 2), "DIENTHOAI": "0900000001",
+            "NGAYSINH": datetime(2000, 2, 2), "DIACHI": "QA address", "DIENTHOAI": "0900000001",
         })
         state["reader"] = new_id
         card = DocGiaDAO.get_by_id(new_id)
         assert card and card["HOATDONG"] and card["TENDG"] == "Động"
+        for full_name in ("QA Tự Động", "qa tu dong"):
+            assert any(row["MADG"] == new_id for row in DocGiaDAO.search(full_name))
         assert DocGiaDAO.check_cmnd_exists("990011223344")
         assert not DocGiaDAO.check_cmnd_exists("990011223344", exclude_id=new_id)
         assert DocGiaDAO.check_email_exists("qa.auto@example.com")
@@ -125,7 +128,7 @@ def main():
 
     check("duplicate active CMND is refused by SP", lambda: expect_error(
         lambda: DocGiaDAO.insert({"HODG": "QA", "TENDG": "Trùng", "SOCMND": "990011223344",
-                                  "GIOITINH": 1}),
+                                  "GIOITINH": 1, "NGAYSINH": datetime(2000, 2, 2), "DIACHI": "QA address"}),
         ValueError, "CMND/CCCD"))
 
     def lock_then_edit_refused():
@@ -272,7 +275,8 @@ def main():
 
     def librarian_reader_crud():
         new_id = DocGiaDAO.insert({"HODG": "QA Thủ", "TENDG": "Thư", "SOCMND": "990099887766",
-                                   "GIOITINH": 0})
+                                   "GIOITINH": 0, "NGAYSINH": datetime(2000, 2, 2),
+                                   "DIACHI": "QA address"})
         DocGiaDAO.gia_han_the(new_id, 1)
         DocGiaDAO.delete(new_id)
         assert DocGiaDAO.get_active_readers()

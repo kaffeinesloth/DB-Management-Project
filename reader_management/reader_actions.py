@@ -58,17 +58,20 @@ class ReaderActions:
             raise ValueError("Email không hợp lệ hoặc vượt quá 50 ký tự!")
         if phone and (not phone.isdigit() or len(phone) not in (10, 11)):
             raise ValueError("Số điện thoại phải gồm 10 hoặc 11 chữ số!")
+        if not address:
+            raise ValueError("Vui lòng nhập địa chỉ liên hệ!")
         if len(address) > 100:
             raise ValueError("Địa chỉ không được vượt quá 100 ký tự!")
 
         birth_date = normalized.get("NGAYSINH")
-        if birth_date is not None:
-            if not isinstance(birth_date, datetime):
-                raise ValueError("Ngày sinh không hợp lệ!")
-            if birth_date.year < 1900:
-                raise ValueError("Ngày sinh phải từ năm 1900 trở đi!")
-            if birth_date.date() > datetime.now().date():
-                raise ValueError("Ngày sinh không được nằm trong tương lai!")
+        if birth_date is None:
+            raise ValueError("Vui lòng nhập ngày sinh!")
+        if not isinstance(birth_date, datetime):
+            raise ValueError("Ngày sinh không hợp lệ!")
+        if birth_date.year < 1900:
+            raise ValueError("Ngày sinh phải từ năm 1900 trở đi!")
+        if birth_date.date() > datetime.now().date():
+            raise ValueError("Ngày sinh không được nằm trong tương lai!")
 
         issue_date = normalized.get("NGAYLAMTHE") or datetime.now()
         if not isinstance(issue_date, datetime):
@@ -90,7 +93,7 @@ class ReaderActions:
                 "SOCMND": socmnd,
                 "EMAILDG": email or None,
                 "DIENTHOAI": phone or None,
-                "DIACHI": address or None,
+                "DIACHI": address,
                 "GIOITINH": int(gender),
                 "NGAYLAMTHE": issue_date,
                 "NGAYHETHAN": expiry_date,

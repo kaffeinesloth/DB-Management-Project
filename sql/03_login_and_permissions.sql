@@ -412,23 +412,33 @@ GO
    ============================================================ */
 
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTaiKhoanNhanVien
-    @ChuaCoTaiKhoan BIT = NULL   -- NULL = all, 1 = only employees without an account
+    @ChuaCoTaiKhoan BIT = NULL,   -- NULL = all, 1 = only employees without an account
+    @Keyword NVARCHAR(128) = NULL
 WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
+    DECLARE @EmployeeId INT = TRY_CONVERT(INT, @Keyword);
+    DECLARE @NameKeyword NVARCHAR(128) = TRANSLATE(@Keyword, N'Đđ', N'Dd');
+
     SELECT
         nv.MANV,
-        CONCAT(RTRIM(nv.HONV), N' ', RTRIM(nv.TENNV)) AS HOTEN,
+        employee.HoTen AS HOTEN,
         nv.EMAIL,
         CAST(CASE WHEN dp.principal_id IS NULL THEN 0 ELSE 1 END AS BIT) AS DaCoTaiKhoan,
-        SUSER_SNAME(dp.sid) AS LoginName,
-        ISNULL(r.RoleName, N'') AS RoleName
+        employee.LoginName,
+        ISNULL(r.RoleName, N'') AS RoleName,
+        nv.GIOITINH,
+        nv.DIACHI,
+        nv.DIENTHOAI
     FROM dbo.NHANVIEN AS nv
     LEFT JOIN sys.database_principals AS dp
       ON dp.name = CONVERT(NVARCHAR(20), nv.MANV)
      AND dp.type = 'S'
+    CROSS APPLY (VALUES (CONCAT(RTRIM(nv.HONV), N' ', RTRIM(nv.TENNV)), SUSER_SNAME(dp.sid)))
+        AS employee (HoTen, LoginName)
     OUTER APPLY (
         SELECT TOP (1) role_dp.name AS RoleName
         FROM sys.database_role_members AS drm
@@ -444,7 +454,16 @@ BEGIN
          OR (@ChuaCoTaiKhoan = 1 AND dp.principal_id IS NULL)
          OR (@ChuaCoTaiKhoan = 0 AND dp.principal_id IS NOT NULL)
       )
-    ORDER BY nv.MANV;
+      AND (
+            @Keyword IS NULL
+         OR nv.MANV = @EmployeeId
+         OR CHARINDEX(@Keyword, CONVERT(NVARCHAR(20), nv.MANV)) > 0
+         OR CHARINDEX(@NameKeyword, TRANSLATE(employee.HoTen, N'Đđ', N'Dd')
+                    COLLATE Latin1_General_100_CI_AI) > 0
+         OR CHARINDEX(@Keyword, nv.EMAIL COLLATE Latin1_General_100_CI_AS) > 0
+         OR CHARINDEX(@Keyword, employee.LoginName COLLATE Latin1_General_100_CI_AS) > 0
+      )
+    ORDER BY CASE WHEN nv.MANV = @EmployeeId THEN 0 ELSE 1 END, nv.MANV;
 END;
 GO
 
