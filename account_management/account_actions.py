@@ -106,12 +106,14 @@ def validate_new_employee(
     }
 
 
-def _fetch_employee_accounts(without_account_only: bool = False) -> List[Dict[str, Any]]:
+def _fetch_employee_accounts(without_account_only: bool = False, keyword: str = "") -> List[Dict[str, Any]]:
     """Run sp_DanhSachTaiKhoanNhanVien; filtering happens on SQL Server."""
     with get_connection() as conn:
         cursor = conn.cursor()
         if without_account_only:
             cursor.execute("EXEC dbo.sp_DanhSachTaiKhoanNhanVien @ChuaCoTaiKhoan=?", 1)
+        elif keyword:
+            cursor.execute("EXEC dbo.sp_DanhSachTaiKhoanNhanVien @Keyword=?", keyword)
         else:
             cursor.execute("EXEC dbo.sp_DanhSachTaiKhoanNhanVien")
         return [
@@ -122,13 +124,14 @@ def _fetch_employee_accounts(without_account_only: bool = False) -> List[Dict[st
                 "DaCoTaiKhoan": bool(row[3]),
                 "LoginName": row[4] or "",
                 "RoleName": row[5] or "",
+                **dict(zip(("GIOITINH", "DIACHI", "DIENTHOAI"), row[6:])),
             }
             for row in cursor.fetchall()
         ]
 
 
-def list_employee_accounts() -> List[Dict[str, Any]]:
-    return _fetch_employee_accounts()
+def list_employee_accounts(keyword: str = "") -> List[Dict[str, Any]]:
+    return _fetch_employee_accounts(keyword=keyword.strip())
 
 
 def create_employee_account(

@@ -1,16 +1,15 @@
 """Manager-only screen for employee SQL Server accounts.
 
-The main page is deliberately action-oriented: select an employee, then create
-an account, change its role, delete it, or reset its password.  Data entry lives
-in focused dialogs instead of exposing a generic CRUD command bar.
+Select an employee to view their profile or manage their account.
 """
 
 from tkinter import messagebox, ttk
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import customtkinter as ctk
 import pyodbc
 
+import ctk_patch  # noqa: F401  (placeholder fix for CTkEntry)
 from account_management.account_actions import (
     DEFAULT_RESET_PASSWORD,
     change_account_role,
@@ -35,20 +34,19 @@ def _friendly_db_error(error: Exception) -> str:
 class AccountScreen(ctk.CTkFrame):
     """List every employee with their account status and manage accounts."""
 
-    ROLE_VALUES = ["THUTHU", "QUANLY"]
-
     def __init__(self, parent, current_user=None):
         super().__init__(parent)
         self.current_user = current_user or {}
         self.rows: Dict[str, Dict[str, Any]] = {}
-        self.eligible: Dict[str, int] = {}          # "MANV - Họ tên" -> MANV (no account yet)
+        self.eligible: Dict[str, Dict[str, Any]] = {}
+        self._submit_form: Optional[Callable[[], None]] = None
         self._build_ui()
         self.refresh_accounts()
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
+        self.grid_rowconfigure(3, weight=1)
 
         ctk.CTkLabel(self, text="QUẢN LÝ TÀI KHOẢN SQL SERVER",
                      font=ctk.CTkFont(size=21, weight="bold")).grid(
@@ -56,8 +54,31 @@ class AccountScreen(ctk.CTkFrame):
         ctk.CTkLabel(self, text="Mỗi nhân viên chỉ có tối đa 1 tài khoản đăng nhập.",
                      text_color="gray").grid(row=1, column=0, padx=20, pady=(0, 10), sticky="w")
 
+        search = ctk.CTkFrame(self, fg_color="transparent")
+        search.grid(row=2, column=0, padx=20, pady=(0, 5), sticky="ew")
+        search.grid_columnconfigure(0, weight=1)
+        self.txt_search = ctk.CTkEntry(
+            search, height=36, placeholder_text="Mã NV, Họ và tên, Email hoặc Tên đăng nhập...",
+        )
+        self.txt_search.grid(row=0, column=0, padx=(0, 10), sticky="ew")
+        self.txt_search.bind("<Return>", lambda _event: self.refresh_accounts())
+        self.btn_clear_search = ctk.CTkButton(
+            search, text="×", width=36, height=36, fg_color="#4B5563", hover_color="#374151",
+            command=self.clear_search,
+        )
+        self.btn_clear_search.grid(row=0, column=1, padx=(0, 6))
+        self.btn_search = ctk.CTkButton(
+            search, text="Tìm kiếm", width=90, height=36, command=self.refresh_accounts,
+        )
+        self.btn_search.grid(row=0, column=2, padx=(0, 6))
+        self.btn_refresh = ctk.CTkButton(
+            search, text="Làm mới", width=80, height=36, fg_color="#4B5563", hover_color="#374151",
+            command=self.clear_search,
+        )
+        self.btn_refresh.grid(row=0, column=3)
+
         table_frame = ctk.CTkFrame(self)
-        table_frame.grid(row=2, column=0, padx=20, pady=5, sticky="nsew")
+        table_frame.grid(row=3, column=0, padx=20, pady=5, sticky="nsew")
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
 
@@ -69,12 +90,12 @@ class AccountScreen(ctk.CTkFrame):
         style.map("Account.Treeview", background=[("selected", "#2563EB")],
                   foreground=[("selected", "#FFFFFF")])
 
-        columns = ("id", "name", "email", "status", "login", "role")
+        columns = ("id", "name", "status", "login", "role")
         self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", height=10,
                                  style="Account.Treeview", selectmode="browse")
         for column, text, width in (
-            ("id", "Mã NV", 65), ("name", "Họ tên", 170), ("email", "Email", 210),
-            ("status", "Trạng thái", 110), ("login", "Tên đăng nhập", 130), ("role", "Nhóm quyền", 95),
+            ("id", "Mã NV", 52), ("name", "Họ tên", 128),
+            ("status", "Trạng thái", 76), ("login", "Tên đăng nhập", 105), ("role", "Nhóm quyền", 82),
         ):
             self.tree.heading(column, text=text)
             self.tree.column(column, width=width,
@@ -89,7 +110,7 @@ class AccountScreen(ctk.CTkFrame):
 
         # ---- selected employee and focused actions ---------------------
         action_panel = ctk.CTkFrame(self)
-        action_panel.grid(row=3, column=0, padx=20, pady=(8, 16), sticky="ew")
+        action_panel.grid(row=4, column=0, padx=20, pady=(8, 16), sticky="ew")
         action_panel.grid_columnconfigure(0, weight=1)
 
         self.lbl_selection = ctk.CTkLabel(
@@ -99,12 +120,13 @@ class AccountScreen(ctk.CTkFrame):
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color="#9CA3AF",
         )
-        self.lbl_selection.grid(row=0, column=0, padx=14, pady=(12, 8), sticky="ew")
+        self.lbl_selection.grid(row=0, column=0, padx=14, pady=(8, 0), sticky="ew")
         self.status_label = ctk.CTkLabel(action_panel, text="", text_color="gray")
-        self.status_label.grid(row=0, column=1, padx=14, pady=(12, 8), sticky="e")
+        self.status_label.grid(row=1, column=0, padx=14, pady=(0, 4), sticky="w")
 
         actions = ctk.CTkFrame(action_panel, fg_color="transparent")
-        actions.grid(row=1, column=0, columnspan=2, padx=14, pady=(0, 8), sticky="w")
+        actions.grid(row=2, column=0, padx=14, pady=(0, 6), sticky="ew")
+        actions.grid_columnconfigure((0, 1), weight=1)
         self.btn_create = ctk.CTkButton(
             actions, text="Tạo tài khoản", width=145, fg_color="#2563EB",
             hover_color="#1D4ED8", command=self.on_add,
@@ -121,19 +143,11 @@ class AccountScreen(ctk.CTkFrame):
             actions, text="Reset mật khẩu", width=145, fg_color="#0E7490",
             hover_color="#155E75", command=self.on_reset_password,
         )
-        self.btn_refresh = ctk.CTkButton(
-            actions, text="Làm mới", width=110, fg_color="#475569",
-            hover_color="#334155", command=self.refresh_accounts,
-        )
-        for button in (self.btn_create, self.btn_role, self.btn_delete,
-                       self.btn_reset, self.btn_refresh):
-            button.pack(side="left", padx=(0, 8))
+        for index, button in enumerate((self.btn_create, self.btn_role, self.btn_delete, self.btn_reset)):
+            button.grid(row=index // 2, column=index % 2, padx=(0, 6), pady=(0, 5), sticky="ew")
 
         secondary = ctk.CTkFrame(action_panel, fg_color="transparent")
-        secondary.grid(row=2, column=0, columnspan=2, padx=14, pady=(0, 12), sticky="w")
-        ctk.CTkLabel(
-            secondary, text="Nhân viên chưa có hồ sơ?", text_color="gray",
-        ).pack(side="left", padx=(0, 8))
+        secondary.grid(row=3, column=0, padx=14, pady=(0, 10), sticky="w")
         self.btn_new_employee = ctk.CTkButton(
             secondary, text="Tạo nhân viên mới kèm tài khoản", width=230,
             fg_color="transparent", border_width=1, border_color="#059669",
@@ -141,15 +155,15 @@ class AccountScreen(ctk.CTkFrame):
             command=self.open_new_employee_form,
         )
         self.btn_new_employee.pack(side="left")
-        self._sync_action_buttons()
+        self._build_details()
+        self._show_profile()
 
     def _sync_action_buttons(self) -> None:
         """Enable only the actions that are valid for the current selection."""
-        has_any_eligible = any(not r["DaCoTaiKhoan"] for r in self.rows.values())
         row = self._selected_row()
 
         if row is None:
-            can_add = has_any_eligible
+            can_add = any(not r["DaCoTaiKhoan"] for r in self.rows.values())
             can_manage = False
             self.lbl_selection.configure(
                 text="Chọn một nhân viên trong danh sách để quản lý tài khoản.",
@@ -159,22 +173,21 @@ class AccountScreen(ctk.CTkFrame):
             can_add = True
             can_manage = False
             self.lbl_selection.configure(
-                text=f"{row['HoTen']} chưa có tài khoản — có thể tạo tài khoản ngay.",
+                text="Nhân viên này chưa có tài khoản.",
                 text_color="#F59E0B",
             )
         elif row["LoginName"] == self.current_user.get("LoginName"):
             can_add = False
             can_manage = False
             self.lbl_selection.configure(
-                text="Đang chọn tài khoản của chính bạn — hãy dùng nút 'Đổi mật khẩu' ở thanh bên.",
+                text="Tài khoản của bạn · Đổi mật khẩu ở thanh bên",
                 text_color="#9CA3AF",
             )
         else:
             can_add = False
             can_manage = True
-            role_label = self._role_label(row["RoleName"])
             self.lbl_selection.configure(
-                text=f"{row['HoTen']} • {row['LoginName']} • {role_label}",
+                text="Đã chọn tài khoản nhân viên.",
                 text_color="#22C55E",
             )
 
@@ -184,9 +197,16 @@ class AccountScreen(ctk.CTkFrame):
         self.btn_reset.configure(state="normal" if can_manage else "disabled")
 
     # ---------------------------------------------------------------- data
+    def clear_search(self) -> None:
+        self.txt_search.delete(0, "end")
+        self.refresh_accounts()
+
     def refresh_accounts(self) -> None:
+        if self._submit_form is not None:
+            return
+        keyword = self.txt_search.get().strip()
         try:
-            rows = list_employee_accounts()
+            rows = list_employee_accounts(keyword)
         except Exception as error:
             messagebox.showerror("Lỗi CSDL", _friendly_db_error(error))
             return
@@ -198,13 +218,16 @@ class AccountScreen(ctk.CTkFrame):
                 continue
             self.rows[iid] = row
             self.tree.insert("", "end", iid=iid, values=(
-                row["MANV"], row["HoTen"], row["Email"],
+                row["MANV"], row["HoTen"],
                 "Đã có" if row["DaCoTaiKhoan"] else "Chưa có",
                 row["LoginName"], self._role_label(row["RoleName"]),
             ), tags=("has_account" if row["DaCoTaiKhoan"] else "no_account",))
         with_account = sum(1 for r in rows if r["DaCoTaiKhoan"])
-        self.status_label.configure(text=f"{with_account}/{len(rows)} nhân viên đã có tài khoản")
-        self._sync_action_buttons()
+        if keyword:
+            self.status_label.configure(text=f"{len(self.rows)} kết quả" if self.rows else "Không tìm thấy nhân viên")
+        else:
+            self.status_label.configure(text=f"{with_account}/{len(rows)} nhân viên đã có tài khoản")
+        self._show_profile()
 
     def _selected_row(self) -> Optional[Dict[str, Any]]:
         selected = self.tree.selection()
@@ -217,8 +240,159 @@ class AccountScreen(ctk.CTkFrame):
     def _role_label(role_name: str) -> str:
         return {"THUTHU": "Thủ thư", "QUANLY": "Quản lý"}.get(role_name or "", "")
 
-    def _on_select(self, _event=None) -> None:
+    def _build_details(self) -> None:
+        side = ctk.CTkFrame(self, corner_radius=12)
+        side.grid(row=0, column=1, rowspan=5, padx=(0, 14), pady=(14, 16), sticky="nsew")
+        side.grid_columnconfigure(0, weight=1)
+        side.grid_rowconfigure(1, weight=1)
+        self.detail_title = ctk.CTkLabel(
+            side, font=ctk.CTkFont(size=17, weight="bold"), wraplength=285, justify="left",
+        )
+        self.detail_title.grid(row=0, column=0, padx=14, pady=(12, 6), sticky="w")
+
+        details = ctk.CTkScrollableFrame(side, width=294, corner_radius=0, fg_color="transparent")
+        details.grid(row=1, column=0, padx=8, sticky="nsew")
+        details.grid_columnconfigure(0, weight=1)
+        self.detail_hint = ctk.CTkLabel(details, text="Chọn một nhân viên để xem chi tiết.",
+                                       text_color=("gray35", "gray65"), wraplength=275, justify="left")
+        self.detail_hint.grid(row=0, column=0, padx=6, pady=6, sticky="w")
+
+        self.employee_picker = ctk.CTkComboBox(details, state="readonly", values=[],
+                                              command=self._show_eligible_employee)
+        self.employee_picker.grid(row=1, column=0, padx=6, pady=(5, 8), sticky="ew")
+
+        self.profile = ctk.CTkFrame(details, fg_color="transparent")
+        self.profile.grid(row=2, column=0, padx=6, sticky="ew")
+        self.profile.grid_columnconfigure(1, weight=1)
+        self.profile_values = {}
+        for index, (key, label) in enumerate((
+            ("MANV", "Mã NV"), ("HoTen", "Họ tên"), ("GIOITINH", "Giới tính"),
+            ("DIENTHOAI", "Điện thoại"), ("Email", "Email"), ("DIACHI", "Địa chỉ"),
+            ("status", "Trạng thái"), ("LoginName", "Tên đăng nhập"), ("RoleName", "Nhóm quyền"),
+        )):
+            ctk.CTkLabel(self.profile, text=label, text_color=("gray35", "gray65")).grid(
+                row=index, column=0, padx=(0, 8), pady=2, sticky="nw")
+            value = ctk.CTkLabel(self.profile, text="", wraplength=175, anchor="w", justify="left")
+            value.grid(row=index, column=1, pady=2, sticky="ew")
+            self.profile_values[key] = value
+
+        self.employee_form = ctk.CTkFrame(details, fg_color="transparent")
+        self.employee_form.grid(row=3, column=0, padx=6, sticky="ew")
+        self.employee_entries = {}
+        for key, label in (
+            ("family_name", "Họ *"), ("given_name", "Tên *"), ("address", "Địa chỉ"),
+            ("phone", "Điện thoại"), ("email", "Email"),
+        ):
+            self.employee_entries[key] = self._form_entry(self.employee_form, label)
+        ctk.CTkLabel(self.employee_form, text="Giới tính").pack(anchor="w")
+        self.gender_option = ctk.CTkOptionMenu(self.employee_form, values=["Nam", "Nữ"])
+        self.gender_option.pack(fill="x", pady=(0, 6))
+
+        self.login_form = ctk.CTkFrame(details, fg_color="transparent")
+        self.login_form.grid(row=4, column=0, padx=6, sticky="ew")
+        self.login_entry = self._form_entry(self.login_form, "Tên đăng nhập *")
+        self.password_entry = self._form_entry(self.login_form, "Mật khẩu ban đầu *", show="*")
+        self.show_password = ctk.CTkCheckBox(self.login_form, text="Hiện mật khẩu", command=self._toggle_password)
+        self.show_password.pack(anchor="w", pady=(0, 6))
+
+        self.role_form = ctk.CTkFrame(details, fg_color="transparent")
+        self.role_form.grid(row=5, column=0, padx=6, sticky="ew")
+        ctk.CTkLabel(self.role_form, text="Nhóm quyền *").pack(anchor="w")
+        self.role_option = ctk.CTkOptionMenu(self.role_form, values=["Thủ thư", "Quản lý"])
+        self.role_option.pack(fill="x", pady=(0, 8))
+
+        self.form_actions = ctk.CTkFrame(side, fg_color="transparent")
+        self.form_actions.grid(row=2, column=0, padx=14, pady=12, sticky="ew")
+        self.form_actions.grid_columnconfigure((0, 1), weight=1)
+        ctk.CTkButton(self.form_actions, text="Hủy", width=80, fg_color="#4B5563",
+                      hover_color="#374151", command=self._show_profile).grid(
+            row=0, column=0, padx=(0, 6), sticky="ew")
+        self.btn_save = ctk.CTkButton(self.form_actions, text="Lưu", width=80,
+                                     fg_color="#059669", hover_color="#047857", command=self._save_form)
+        self.btn_save.grid(row=0, column=1, sticky="ew")
+
+    def _form_entry(self, parent, label: str, **options) -> ctk.CTkEntry:
+        ctk.CTkLabel(parent, text=label).pack(anchor="w")
+        entry = ctk.CTkEntry(parent, **options)
+        entry.pack(fill="x", pady=(0, 6))
+        entry.bind("<Return>", lambda _event: self._save_form())
+        return entry
+
+    def _toggle_password(self) -> None:
+        self.password_entry.configure(show="" if self.show_password.get() else "*")
+
+    def _update_profile(self, row: Dict[str, Any]) -> None:
+        details = {
+            **row,
+            "GIOITINH": {True: "Nam", False: "Nữ"}.get(row.get("GIOITINH")),
+            "status": "Đã có tài khoản" if row["DaCoTaiKhoan"] else "Chưa có tài khoản",
+            "RoleName": self._role_label(row["RoleName"]),
+        }
+        for key, label in self.profile_values.items():
+            value = details.get(key)
+            label.configure(text=str(value) if value is not None and value != "" else "—")
+
+    def _show_profile(self) -> None:
+        self._submit_form = None
+        self.detail_title.configure(text="THÔNG TIN NHÂN VIÊN")
+        for widget in (self.employee_picker, self.employee_form, self.login_form, self.role_form, self.form_actions):
+            widget.grid_remove()
+        self.password_entry.delete(0, "end")
+        self.show_password.deselect()
+        self._toggle_password()
+        row = self._selected_row()
+        if row is None:
+            self.profile.grid_remove()
+            self.detail_hint.grid()
+        else:
+            self.detail_hint.grid_remove()
+            self._update_profile(row)
+            self.profile.grid()
+        self.tree.configure(selectmode="browse")
+        for widget in (self.txt_search, self.btn_search, self.btn_clear_search, self.btn_refresh, self.btn_new_employee):
+            widget.configure(state="normal")
         self._sync_action_buttons()
+
+    def _begin_form(self, title: str, submit: Callable[[], None]) -> None:
+        self._submit_form = submit
+        self.detail_title.configure(text=title)
+        self.detail_hint.grid_remove()
+        self.role_form.grid()
+        self.form_actions.grid()
+        self.tree.configure(selectmode="none")
+        for widget in (self.txt_search, self.btn_search, self.btn_clear_search, self.btn_refresh,
+                       self.btn_create, self.btn_role, self.btn_delete, self.btn_reset, self.btn_new_employee):
+            widget.configure(state="disabled")
+        self.role_option.set("Thủ thư")
+
+    def _save_form(self) -> None:
+        if self._submit_form is not None:
+            try:
+                self._submit_form()
+            except (pyodbc.Error, ValueError, RuntimeError) as error:
+                messagebox.showerror("Không thể lưu", _friendly_db_error(error), parent=self)
+
+    def _saved(self, employee_id: int, message: str) -> None:
+        self._show_profile()
+        self.refresh_accounts()
+        iid = str(employee_id)
+        if not self.tree.exists(iid) and self.txt_search.get().strip():
+            self.clear_search()
+        if self.tree.exists(iid):
+            self.tree.selection_set(iid)
+            self.tree.see(iid)
+            self._show_profile()
+        messagebox.showinfo("Thành công", message, parent=self)
+
+    def _show_eligible_employee(self, label: str) -> None:
+        self._update_profile(self.eligible[label])
+
+    def _chosen_role(self) -> str:
+        return "QUANLY" if self.role_option.get() == "Quản lý" else "THUTHU"
+
+    def _on_select(self, _event=None) -> None:
+        if self._submit_form is None:
+            self._show_profile()
 
     # ------------------------------------------------------------ commands
     def on_add(self) -> None:
@@ -233,10 +407,29 @@ class AccountScreen(ctk.CTkFrame):
                                 "Tất cả nhân viên đều đã có tài khoản.\n"
                                 "Hãy dùng 'Tạo nhân viên mới kèm tài khoản'.")
             return
-        self.eligible = {self._employee_label(r): int(r["MANV"]) for r in eligible}
-        selected_label = self._employee_label(selected) if selected and not selected["DaCoTaiKhoan"] else ""
+        self.eligible = {self._employee_label(row): row for row in eligible}
+        selected_label = self._employee_label(selected) if selected else ""
         initial_employee = selected_label if selected_label in self.eligible else next(iter(self.eligible))
-        self._open_create_account_dialog(initial_employee)
+        self._open_account_form(initial_employee)
+
+    def _open_account_form(self, initial_employee: str) -> None:
+        self._begin_form("TẠO TÀI KHOẢN", self._save_account)
+        self.employee_picker.configure(values=list(self.eligible))
+        self.employee_picker.set(initial_employee)
+        self.employee_picker.grid()
+        self._show_eligible_employee(initial_employee)
+        self.profile.grid()
+        self.login_entry.delete(0, "end")
+        self.login_form.grid()
+        self.login_entry.focus_set()
+
+    def _save_account(self) -> None:
+        employee = self.eligible.get(self.employee_picker.get())
+        if employee is None:
+            raise ValueError("Vui lòng chọn nhân viên trong danh sách.")
+        login = self.login_entry.get().strip()
+        create_employee_account(employee["MANV"], login, self.password_entry.get(), self._chosen_role())
+        self._saved(employee["MANV"], f"Đã tạo tài khoản '{login}'.")
 
     def on_edit(self) -> None:
         row = self._selected_row()
@@ -250,147 +443,13 @@ class AccountScreen(ctk.CTkFrame):
         if row["LoginName"] == self.current_user.get("LoginName"):
             messagebox.showwarning("Không thể sửa", "Không thể tự đổi nhóm quyền của chính mình.")
             return
-        self._open_role_dialog(row)
+        self._begin_form("ĐỔI NHÓM QUYỀN", lambda: self._save_role(row))
+        self.role_option.set(self._role_label(row["RoleName"]) or "Thủ thư")
 
-    def _open_create_account_dialog(self, initial_employee: str):
-        dialog = ctk.CTkToplevel(self)
-        dialog.title("Tạo tài khoản")
-        dialog.geometry("500x430")
-        dialog.resizable(False, False)
-        dialog.transient(self.winfo_toplevel())
-        dialog.grab_set()
-
-        panel = ctk.CTkFrame(dialog)
-        panel.pack(fill="both", expand=True, padx=18, pady=18)
-        panel.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(
-            panel, text="TẠO TÀI KHOẢN NHÂN VIÊN",
-            font=ctk.CTkFont(size=19, weight="bold"),
-        ).grid(row=0, column=0, padx=18, pady=(18, 4), sticky="w")
-        ctk.CTkLabel(
-            panel, text="Chỉ hiển thị nhân viên chưa có tài khoản.", text_color="gray",
-        ).grid(row=1, column=0, padx=18, pady=(0, 14), sticky="w")
-
-        ctk.CTkLabel(panel, text="Nhân viên *", anchor="w").grid(
-            row=2, column=0, padx=18, pady=(3, 2), sticky="ew")
-        employee = ctk.CTkComboBox(panel, values=list(self.eligible), state="readonly")
-        employee.set(initial_employee)
-        employee.grid(row=3, column=0, padx=18, pady=(0, 9), sticky="ew")
-
-        ctk.CTkLabel(panel, text="Tên đăng nhập *", anchor="w").grid(
-            row=4, column=0, padx=18, pady=(3, 2), sticky="ew")
-        login = ctk.CTkEntry(panel, placeholder_text="Do quản lý tự đặt, ví dụ: nv_hoa")
-        login.grid(row=5, column=0, padx=18, pady=(0, 9), sticky="ew")
-
-        ctk.CTkLabel(panel, text="Mật khẩu ban đầu *", anchor="w").grid(
-            row=6, column=0, padx=18, pady=(3, 2), sticky="ew")
-        password_row = ctk.CTkFrame(panel, fg_color="transparent")
-        password_row.grid(row=7, column=0, padx=18, pady=(0, 9), sticky="ew")
-        password_row.grid_columnconfigure(0, weight=1)
-        password = ctk.CTkEntry(password_row, placeholder_text="Ít nhất 6 ký tự", show="*")
-        password.grid(row=0, column=0, sticky="ew")
-
-        def toggle_password():
-            password.configure(show="" if show_password.get() else "*")
-
-        show_password = ctk.CTkCheckBox(
-            password_row, text="Hiện", width=70, command=toggle_password,
-        )
-        show_password.grid(row=0, column=1, padx=(10, 0))
-
-        ctk.CTkLabel(panel, text="Nhóm quyền *", anchor="w").grid(
-            row=8, column=0, padx=18, pady=(3, 2), sticky="ew")
-        role = ctk.CTkOptionMenu(panel, values=["Thủ thư", "Quản lý"])
-        role.set("Thủ thư")
-        role.grid(row=9, column=0, padx=18, pady=(0, 14), sticky="ew")
-
-        def submit():
-            employee_id = self.eligible.get(employee.get())
-            try:
-                if employee_id is None:
-                    raise ValueError("Vui lòng chọn nhân viên trong danh sách.")
-                role_code = "QUANLY" if role.get() == "Quản lý" else "THUTHU"
-                create_employee_account(employee_id, login.get(), password.get(), role_code)
-            except (pyodbc.Error, ValueError) as error:
-                messagebox.showerror("Không thể tạo", _friendly_db_error(error), parent=dialog)
-                return
-            created_login = login.get().strip()
-            dialog.destroy()
-            self.refresh_accounts()
-            if self.tree.exists(str(employee_id)):
-                self.tree.selection_set(str(employee_id))
-                self.tree.see(str(employee_id))
-                self._on_select()
-            messagebox.showinfo(
-                "Thành công", f"Đã tạo tài khoản '{created_login}'.", parent=self,
-            )
-
-        buttons = ctk.CTkFrame(panel, fg_color="transparent")
-        buttons.grid(row=10, column=0, padx=18, pady=(4, 18), sticky="e")
-        ctk.CTkButton(
-            buttons, text="Hủy", width=110, fg_color="#4B5563",
-            hover_color="#374151", command=dialog.destroy,
-        ).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(
-            buttons, text="Tạo tài khoản", width=145, fg_color="#2563EB",
-            hover_color="#1D4ED8", command=submit,
-        ).pack(side="left")
-        dialog.bind("<Return>", lambda _event: submit())
-        login.focus_set()
-        return dialog
-
-    def _open_role_dialog(self, row: Dict[str, Any]):
-        dialog = ctk.CTkToplevel(self)
-        dialog.title("Đổi nhóm quyền")
-        dialog.geometry("430x280")
-        dialog.resizable(False, False)
-        dialog.transient(self.winfo_toplevel())
-        dialog.grab_set()
-
-        panel = ctk.CTkFrame(dialog)
-        panel.pack(fill="both", expand=True, padx=18, pady=18)
-        panel.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(
-            panel, text="ĐỔI NHÓM QUYỀN", font=ctk.CTkFont(size=19, weight="bold"),
-        ).grid(row=0, column=0, padx=18, pady=(18, 4), sticky="w")
-        ctk.CTkLabel(
-            panel, text=f"{row['HoTen']} • {row['LoginName']}", text_color="gray",
-        ).grid(row=1, column=0, padx=18, pady=(0, 16), sticky="w")
-        ctk.CTkLabel(panel, text="Nhóm quyền mới", anchor="w").grid(
-            row=2, column=0, padx=18, pady=(0, 3), sticky="ew")
-        role = ctk.CTkOptionMenu(panel, values=["Thủ thư", "Quản lý"])
-        role.set(self._role_label(row["RoleName"]) or "Thủ thư")
-        role.grid(row=3, column=0, padx=18, pady=(0, 18), sticky="ew")
-
-        def submit():
-            role_code = "QUANLY" if role.get() == "Quản lý" else "THUTHU"
-            try:
-                change_account_role(row["MANV"], role_code)
-            except (pyodbc.Error, ValueError) as error:
-                messagebox.showerror("Không thể đổi quyền", _friendly_db_error(error), parent=dialog)
-                return
-            dialog.destroy()
-            self.refresh_accounts()
-            if self.tree.exists(str(row["MANV"])):
-                self.tree.selection_set(str(row["MANV"]))
-                self._on_select()
-            messagebox.showinfo(
-                "Thành công",
-                f"Đã đổi nhóm quyền của '{row['LoginName']}' thành {self._role_label(role_code)}.",
-                parent=self,
-            )
-
-        buttons = ctk.CTkFrame(panel, fg_color="transparent")
-        buttons.grid(row=4, column=0, padx=18, pady=(0, 18), sticky="e")
-        ctk.CTkButton(
-            buttons, text="Hủy", width=100, fg_color="#4B5563",
-            hover_color="#374151", command=dialog.destroy,
-        ).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(
-            buttons, text="Lưu thay đổi", width=130, fg_color="#7C3AED",
-            hover_color="#6D28D9", command=submit,
-        ).pack(side="left")
-        return dialog
+    def _save_role(self, row: Dict[str, Any]) -> None:
+        role = self._chosen_role()
+        change_account_role(row["MANV"], role)
+        self._saved(row["MANV"], f"Đã đổi nhóm quyền của '{row['LoginName']}' thành {self._role_label(role)}.")
 
     def on_delete(self) -> None:
         row = self._selected_row()
@@ -440,99 +499,25 @@ class AccountScreen(ctk.CTkFrame):
         messagebox.showinfo("Thành công",
                             f"Mật khẩu của '{row['LoginName']}' đã được đặt lại thành '{password}'.")
 
-    # ------------------------------------------- new employee + account dialog
-    def open_new_employee_form(self):
-        """One dialog that creates both NHANVIEN and its login (it is an ADD form by nature)."""
-        dialog = ctk.CTkToplevel(self)
-        dialog.title("Thêm nhân viên và tài khoản")
-        dialog.geometry("620x690")
-        dialog.minsize(560, 620)
-        dialog.transient(self.winfo_toplevel())
-        dialog.grab_set()
+    def open_new_employee_form(self) -> None:
+        self._begin_form("THÊM NHÂN VIÊN VÀ TÀI KHOẢN", self._save_new_employee)
+        self.profile.grid_remove()
+        for entry in (*self.employee_entries.values(), self.login_entry):
+            entry.delete(0, "end")
+        self.gender_option.set("Nam")
+        self.employee_form.grid()
+        self.login_form.grid()
+        self.employee_entries["family_name"].focus_set()
 
-        panel = ctk.CTkScrollableFrame(dialog, corner_radius=0)
-        panel.pack(fill="both", expand=True, padx=14, pady=14)
-        panel.grid_columnconfigure((0, 1), weight=1)
-        ctk.CTkLabel(panel, text="THÊM NHÂN VIÊN VÀ TẠO TÀI KHOẢN",
-                     font=ctk.CTkFont(size=19, weight="bold")).grid(
-            row=0, column=0, columnspan=2, padx=12, pady=(8, 4), sticky="w")
-        ctk.CTkLabel(panel, text="Một lần lưu sẽ tạo hồ sơ NHANVIEN và tài khoản SQL Server.",
-                     text_color="gray").grid(row=1, column=0, columnspan=2, padx=12,
-                                             pady=(0, 14), sticky="w")
-
-        entries: Dict[str, ctk.CTkEntry] = {}
-        for column, (key, label, placeholder) in enumerate((
-            ("family_name", "Họ *", "Ví dụ: Nguyễn"), ("given_name", "Tên *", "Ví dụ: An"),
-        )):
-            ctk.CTkLabel(panel, text=label, anchor="w").grid(row=2, column=column, padx=12,
-                                                             pady=(5, 2), sticky="ew")
-            entries[key] = ctk.CTkEntry(panel, placeholder_text=placeholder)
-            entries[key].grid(row=3, column=column, padx=12, pady=(0, 5), sticky="ew")
-
-        row_index = 4
-        for key, label, placeholder in (
-            ("address", "Địa chỉ", "Địa chỉ liên hệ"),
-            ("phone", "Điện thoại", "10 đến 11 chữ số"),
-            ("email", "Email", "Ví dụ: an@library.local"),
-            ("login_name", "Tên đăng nhập *", "Do quản lý tự đặt, vd: nv_an"),
-            ("password", "Mật khẩu *", "Ít nhất 6 ký tự"),
-        ):
-            ctk.CTkLabel(panel, text=label, anchor="w").grid(row=row_index, column=0, columnspan=2,
-                                                             padx=12, pady=(5, 2), sticky="ew")
-            entries[key] = ctk.CTkEntry(panel, placeholder_text=placeholder,
-                                        show="*" if key == "password" else "")
-            entries[key].grid(row=row_index + 1, column=0, columnspan=2, padx=12,
-                              pady=(0, 5), sticky="ew")
-            row_index += 2
-
-        ctk.CTkLabel(panel, text="Giới tính", anchor="w").grid(row=row_index, column=0, padx=12,
-                                                               pady=(5, 2), sticky="ew")
-        ctk.CTkLabel(panel, text="Nhóm quyền", anchor="w").grid(row=row_index, column=1, padx=12,
-                                                                pady=(5, 2), sticky="ew")
-        gender_option = ctk.CTkOptionMenu(panel, values=["Nữ", "Nam"])
-        gender_option.set("Nam")
-        gender_option.grid(row=row_index + 1, column=0, padx=12, pady=(0, 12), sticky="ew")
-        role_option = ctk.CTkOptionMenu(panel, values=["Thủ thư", "Quản lý"])
-        role_option.set("Thủ thư")
-        role_option.grid(row=row_index + 1, column=1, padx=12, pady=(0, 12), sticky="ew")
-
-        def submit():
-            role_code = "QUANLY" if role_option.get() == "Quản lý" else "THUTHU"
-            try:
-                employee_id = create_employee_with_account(
-                    entries["family_name"].get(), entries["given_name"].get(),
-                    gender_option.get() == "Nam", entries["address"].get(),
-                    entries["phone"].get(), entries["email"].get(),
-                    entries["login_name"].get(), entries["password"].get(), role_code,
-                )
-            except (pyodbc.Error, ValueError) as error:
-                messagebox.showerror("Không thể tạo", _friendly_db_error(error), parent=dialog)
-                return
-            except Exception:
-                messagebox.showerror(
-                    "Không thể tạo",
-                    "Không thể tạo nhân viên và tài khoản. Vui lòng thử lại.",
-                    parent=dialog,
-                )
-                return
-            dialog.destroy()
-            self.refresh_accounts()
-            if self.tree.exists(str(employee_id)):
-                self.tree.selection_set(str(employee_id))
-                self.tree.see(str(employee_id))
-            messagebox.showinfo("Thành công",
-                                f"Đã tạo nhân viên mã {employee_id} và tài khoản SQL Server.",
-                                parent=self)
-
-        ctk.CTkButton(panel, text="Ghi nhân viên và tạo tài khoản", height=42,
-                      font=ctk.CTkFont(weight="bold"), command=submit).grid(
-            row=row_index + 2, column=0, columnspan=2, padx=12, pady=(5, 6), sticky="ew")
-        ctk.CTkButton(panel, text="Hủy", height=36, fg_color="#4B5563", hover_color="#374151",
-                      command=dialog.destroy).grid(
-            row=row_index + 3, column=0, columnspan=2, padx=12, pady=(0, 16), sticky="ew")
-        dialog.bind("<Return>", lambda _event: submit())
-        entries["family_name"].focus_set()
-        return dialog
+    def _save_new_employee(self) -> None:
+        entries = self.employee_entries
+        employee_id = create_employee_with_account(
+            entries["family_name"].get(), entries["given_name"].get(),
+            self.gender_option.get() == "Nam", entries["address"].get(),
+            entries["phone"].get(), entries["email"].get(),
+            self.login_entry.get(), self.password_entry.get(), self._chosen_role(),
+        )
+        self._saved(employee_id, f"Đã tạo nhân viên mã {employee_id} và tài khoản SQL Server.")
 
 
 class ChangePasswordDialog(ctk.CTkToplevel):

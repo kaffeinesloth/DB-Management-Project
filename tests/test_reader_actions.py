@@ -66,6 +66,18 @@ class ReaderValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "tương lai"):
             ReaderActions.validate_reader_data(data)
 
+    def test_birth_date_and_address_are_required(self):
+        for field, value, message in (
+            ("NGAYSINH", None, "ngày sinh"),
+            ("DIACHI", None, "địa chỉ"),
+            ("DIACHI", " \t ", "địa chỉ"),
+        ):
+            with self.subTest(field=field, value=value):
+                data = self.valid_reader()
+                data[field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    ReaderActions.validate_reader_data(data)
+
     def test_expiry_cannot_precede_issue_date(self):
         data = self.valid_reader()
         data["NGAYHETHAN"] = data["NGAYLAMTHE"] - timedelta(days=1)

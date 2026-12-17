@@ -44,6 +44,8 @@ BEGIN
     IF @Top > 1000 SET @Top = 1000;
 
     DECLARE @Pattern NVARCHAR(102) = N'%' + @Keyword + N'%';
+    DECLARE @NamePattern NVARCHAR(102) = TRANSLATE(@Pattern, N'Đđ', N'Dd');
+    DECLARE @CardId BIGINT = TRY_CONVERT(BIGINT, @Keyword);
 
     SELECT TOP (CASE WHEN @Keyword IS NULL THEN @Top ELSE 2147483647 END)
         MADG, HODG, TENDG, EMAILDG, SOCMND, GIOITINH,
@@ -61,13 +63,14 @@ BEGIN
           ELSE N'' END AS LyDoKhongDuocXoa
     FROM dbo.DOCGIA dg
     WHERE @Keyword IS NULL
-       OR TENDG LIKE @Pattern
-       OR HODG LIKE @Pattern
+       OR MADG = @CardId
+       OR TRANSLATE(CONCAT(HODG, N' ', TENDG), N'Đđ', N'Dd')
+            COLLATE Latin1_General_100_CI_AI LIKE @NamePattern
        OR SOCMND LIKE @Pattern
        OR DIENTHOAI LIKE @Pattern
        OR EMAILDG LIKE @Pattern
        OR CAST(MADG AS VARCHAR(20)) LIKE @Pattern
-    ORDER BY MADG DESC;
+    ORDER BY CASE WHEN MADG = @CardId THEN 0 ELSE 1 END, MADG DESC;
 END;
 GO
 
@@ -149,11 +152,16 @@ BEGIN
     SET @NGAYLAMTHE = ISNULL(@NGAYLAMTHE, GETDATE());
     SET @NGAYHETHAN = ISNULL(@NGAYHETHAN, DATEADD(MONTH, 12, @NGAYLAMTHE));
     SET @HOATDONG = ISNULL(@HOATDONG, 1);
+    SET @DIACHI = NULLIF(LTRIM(RTRIM(@DIACHI)), N'');
 
     IF @HODG IS NULL OR @TENDG IS NULL
         THROW 52101, N'Vui lòng nhập đầy đủ họ đệm và tên độc giả!', 1;
     IF @SOCMND IS NULL
         THROW 52102, N'CMND/CCCD không được để trống!', 1;
+    IF @NGAYSINH IS NULL
+        THROW 52112, N'Ngày sinh không được để trống!', 1;
+    IF @DIACHI IS NULL
+        THROW 52113, N'Địa chỉ liên hệ không được để trống!', 1;
     IF @NGAYHETHAN < @NGAYLAMTHE
         THROW 52103, N'Ngày hết hạn không được trước ngày làm thẻ!', 1;
     IF @HOATDONG = 1 AND EXISTS (SELECT 1 FROM dbo.DOCGIA WHERE SOCMND = @SOCMND AND HOATDONG = 1)
@@ -167,7 +175,7 @@ BEGIN
     )
     VALUES (
         @HODG, @TENDG, @EMAILDG, @SOCMND, @GIOITINH,
-        @NGAYSINH, NULLIF(@DIACHI, N''), NULLIF(@DIENTHOAI, ''), @NGAYLAMTHE, @NGAYHETHAN, @HOATDONG
+        @NGAYSINH, @DIACHI, NULLIF(@DIENTHOAI, ''), @NGAYLAMTHE, @NGAYHETHAN, @HOATDONG
     );
 
     SELECT CAST(SCOPE_IDENTITY() AS BIGINT) AS MADG;
@@ -199,11 +207,16 @@ BEGIN
     SET @TENDG = NULLIF(LTRIM(RTRIM(@TENDG)), N'');
     SET @SOCMND = NULLIF(LTRIM(RTRIM(@SOCMND)), '');
     SET @EMAILDG = NULLIF(LTRIM(RTRIM(@EMAILDG)), N'');
+    SET @DIACHI = NULLIF(LTRIM(RTRIM(@DIACHI)), N'');
 
     IF @HODG IS NULL OR @TENDG IS NULL
         THROW 52101, N'Vui lòng nhập đầy đủ họ đệm và tên độc giả!', 1;
     IF @SOCMND IS NULL
         THROW 52102, N'CMND/CCCD không được để trống!', 1;
+    IF @NGAYSINH IS NULL
+        THROW 52112, N'Ngày sinh không được để trống!', 1;
+    IF @DIACHI IS NULL
+        THROW 52113, N'Địa chỉ liên hệ không được để trống!', 1;
 
     DECLARE @OldSOCMND VARCHAR(12), @Active BIT;
 
@@ -237,7 +250,7 @@ BEGIN
         UPDATE dbo.DOCGIA
         SET HODG = @HODG, TENDG = @TENDG, EMAILDG = @EMAILDG, SOCMND = @SOCMND,
             GIOITINH = @GIOITINH, NGAYSINH = @NGAYSINH,
-            DIACHI = NULLIF(@DIACHI, N''), DIENTHOAI = NULLIF(@DIENTHOAI, '')
+            DIACHI = @DIACHI, DIENTHOAI = NULLIF(@DIENTHOAI, '')
         WHERE MADG = @MADG AND HOATDONG = 1;
 
         COMMIT TRANSACTION;
@@ -316,11 +329,13 @@ BEGIN
     DECLARE @Active BIT, @Found BIT = 0;
     DECLARE @Now SMALLDATETIME = GETDATE();
     DECLARE @NewMADG BIGINT;
+    DECLARE @BirthDate SMALLDATETIME, @Address NVARCHAR(100);
 
     BEGIN TRY
         BEGIN TRANSACTION;
 
-        SELECT @Found = 1, @Active = HOATDONG
+        SELECT @Found = 1, @Active = HOATDONG,
+               @BirthDate = NGAYSINH, @Address = NULLIF(LTRIM(RTRIM(DIACHI)), N'')
         FROM dbo.DOCGIA WITH (UPDLOCK, HOLDLOCK)
         WHERE MADG = @OldMADG;
 
@@ -328,6 +343,8 @@ BEGIN
             THROW 52106, N'Không tìm thấy thẻ độc giả; vui lòng làm mới danh sách!', 1;
         IF @Active = 0
             THROW 52111, N'Thẻ được chọn đã bị khóa nên không thể cấp lại lần nữa!', 1;
+        IF @BirthDate IS NULL OR @Address IS NULL
+            THROW 52114, N'Hãy bổ sung ngày sinh và địa chỉ liên hệ trên thẻ hiện tại trước khi cấp lại!', 1;
 
         UPDATE dbo.DOCGIA SET HOATDONG = 0 WHERE MADG = @OldMADG AND HOATDONG = 1;
 
@@ -336,7 +353,7 @@ BEGIN
             NGAYSINH, DIACHI, DIENTHOAI, NGAYLAMTHE, NGAYHETHAN, HOATDONG
         )
         SELECT HODG, TENDG, EMAILDG, SOCMND, GIOITINH,
-               NGAYSINH, DIACHI, DIENTHOAI, @Now, DATEADD(MONTH, @SoThang, @Now), 1
+               @BirthDate, @Address, DIENTHOAI, @Now, DATEADD(MONTH, @SoThang, @Now), 1
         FROM dbo.DOCGIA
         WHERE MADG = @OldMADG;
 

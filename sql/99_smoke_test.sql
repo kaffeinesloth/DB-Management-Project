@@ -327,13 +327,14 @@ BEGIN TRY
 
     INSERT INTO @Ids EXEC dbo.sp_DocGia_Them
         @HODG = N'Smoke', @TENDG = N'Test', @EMAILDG = N'smoke.crud@example.com',
-        @SOCMND = '999000111222', @GIOITINH = 1, @NGAYSINH = '2000-01-01';
+        @SOCMND = '999000111222', @GIOITINH = 1, @NGAYSINH = '2000-01-01', @DIACHI = N'Smoke address';
     SELECT @NewMADG = MADG FROM @Ids;
     IF @NewMADG IS NULL
         THROW 50220, 'sp_DocGia_Them did not return the new MADG.', 1;
 
     EXEC dbo.sp_DocGia_CapNhat @MADG = @NewMADG, @HODG = N'Smoke', @TENDG = N'Updated',
-        @EMAILDG = N'smoke.crud@example.com', @SOCMND = '999000111222', @GIOITINH = 0;
+        @EMAILDG = N'smoke.crud@example.com', @SOCMND = '999000111222', @GIOITINH = 0,
+        @NGAYSINH = '2000-01-01', @DIACHI = N'Updated address';
     IF NOT EXISTS (SELECT 1 FROM dbo.DOCGIA WHERE MADG = @NewMADG AND TENDG = N'Updated' AND GIOITINH = 0)
         THROW 50221, 'sp_DocGia_CapNhat did not update the reader.', 1;
 
