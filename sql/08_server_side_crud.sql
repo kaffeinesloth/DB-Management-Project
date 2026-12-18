@@ -598,16 +598,37 @@ BEGIN
     SET @MASACH = LTRIM(RTRIM(@MASACH));
     SET @ISBN = NULLIF(LTRIM(RTRIM(@ISBN)), '');
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.SACH WHERE MASACH = @MASACH)
-        THROW 53104, N'Không tìm thấy cuốn sách; vui lòng làm mới danh sách!', 1;
     IF @ISBN IS NULL
         THROW 53102, N'Vui lòng chọn đầu sách (ISBN)!', 1;
     IF @MANGANTU IS NULL
         THROW 53103, N'Vui lòng chọn ngăn tủ / kệ cho cuốn sách!', 1;
 
-    UPDATE dbo.SACH
-    SET ISBN = @ISBN, MANGANTU = @MANGANTU, TINHTRANG = ISNULL(@TINHTRANG, 1)
-    WHERE MASACH = @MASACH;
+    DECLARE @IsbnCu CHAR(10);
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        /* Lock the copy so a loan cannot be created between the check and the UPDATE. */
+        SELECT @IsbnCu = ISBN FROM dbo.SACH WITH (UPDLOCK, HOLDLOCK) WHERE MASACH = @MASACH;
+        IF @IsbnCu IS NULL
+            THROW 53104, N'Không tìm thấy cuốn sách; vui lòng làm mới danh sách!', 1;
+
+        /* Loan history belongs to the title the copy had when it was lent; moving the
+           copy to another title would rewrite the usage-frequency reports. */
+        IF @IsbnCu <> @ISBN
+           AND EXISTS (SELECT 1 FROM dbo.CT_PHIEUMUON WHERE MASACH = @MASACH)
+            THROW 53107, N'Cuốn sách đã có lịch sử mượn/trả nên không thể đổi sang đầu sách khác!', 1;
+
+        UPDATE dbo.SACH
+        SET ISBN = @ISBN, MANGANTU = @MANGANTU, TINHTRANG = ISNULL(@TINHTRANG, 1)
+        WHERE MASACH = @MASACH;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 

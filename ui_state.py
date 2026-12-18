@@ -208,6 +208,11 @@ class FormStateController:
         if first is not None:
             first.focus_set()
 
+    def lock(self, *names: str) -> None:
+        """Lock extra fields for the current add/edit (e.g. a value the record can no longer change)."""
+        for name in names:
+            self._set_input(name, False)
+
     def cancel(self) -> None:
         """'Phục hồi': discard the pending add/edit and show the original values."""
         for name, widget in self.inputs.items():

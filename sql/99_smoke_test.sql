@@ -446,6 +446,27 @@ BEGIN CATCH
     IF ERROR_NUMBER() <> 53105 THROW;
 END CATCH;
 
+/* A copy with loan history keeps its title (the throw rolls everything back). */
+DECLARE @HistoryCopy VARCHAR(10), @HistoryShelf INT, @OtherIsbn CHAR(10);
+SELECT TOP (1) @HistoryCopy = book.MASACH, @HistoryShelf = book.MANGANTU,
+       @OtherIsbn = (SELECT TOP (1) other.ISBN FROM dbo.ISBN AS other
+                     WHERE other.ISBN <> book.ISBN ORDER BY other.ISBN)
+FROM dbo.SACH AS book
+WHERE EXISTS (SELECT 1 FROM dbo.CT_PHIEUMUON AS detail WHERE detail.MASACH = book.MASACH)
+ORDER BY book.MASACH;
+
+IF @HistoryCopy IS NULL OR @OtherIsbn IS NULL
+    THROW 50242, 'Sample data has no copy with loan history to test sp_Sach_CapNhat.', 1;
+
+BEGIN TRY
+    EXEC dbo.sp_Sach_CapNhat @MASACH = @HistoryCopy, @ISBN = @OtherIsbn,
+        @MANGANTU = @HistoryShelf, @TINHTRANG = 1;
+    ;THROW 50242, 'sp_Sach_CapNhat moved a copy with loan history to another title.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 53107 THROW;
+END CATCH;
+
 BEGIN TRY
     EXEC dbo.sp_DauSach_Them @ISBN = 'SMK0000002', @TENSACH = N'Smoke title', @GIA = 1000,
         @MANGONNGU = 1, @MATL = 'TL001', @KHOSACH = N'13x20cm';
