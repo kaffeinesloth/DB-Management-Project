@@ -464,10 +464,20 @@ class BookScreen(ctk.CTkFrame):
         self.form.to_add()
 
     def on_edit(self):
-        if not self._selected():
+        record = self._selected()
+        if not record:
             messagebox.showwarning("Chưa chọn", "Vui lòng chọn một dòng sách cần sửa!")
             return
         self.form.to_edit()
+        # A copy with loan history stays on its title (sp_Sach_CapNhat refuses with 53107).
+        if self.entity == ENTITY_COPY and not bool(record.get("CoTheXoa")):
+            self.form.lock("ISBN")
+            if self.lbl_mode is not None:
+                self.lbl_mode.configure(
+                    text="ĐANG SỬA cuốn sách — đã có lịch sử mượn nên không đổi được đầu sách (ISBN). "
+                         "Ghi để lưu, Phục hồi để hủy.",
+                    text_color="#A78BFA",
+                )
 
     def on_cancel(self):
         self.form.cancel()

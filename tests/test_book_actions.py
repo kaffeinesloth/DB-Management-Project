@@ -71,5 +71,18 @@ class BookValidationTests(unittest.TestCase):
             call_write.assert_not_called()
 
 
+class CopyTitleChangeTests(unittest.TestCase):
+    """sp_Sach_CapNhat refuses to move a copy with loan history to another title (53107)."""
+
+    def test_refusal_reaches_the_user_in_vietnamese(self):
+        refusal = Exception(
+            "('42000', '[42000] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Cuốn sách đã có "
+            "lịch sử mượn/trả nên không thể đổi sang đầu sách khác! (53107) (SQLExecDirectW)')"
+        )
+        with patch("book_management.book_actions.call_write", side_effect=refusal):
+            with self.assertRaisesRegex(ValueError, "^Cuốn sách đã có lịch sử mượn/trả"):
+                BookActions.cap_nhat_cuon_sach("S001", "T000000002", 1, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
