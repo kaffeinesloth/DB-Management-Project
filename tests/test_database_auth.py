@@ -182,5 +182,79 @@ class DatabaseAuthenticationTests(unittest.TestCase):
         connection.close.assert_called_once()
 
 
+class ForgotPasswordTests(unittest.TestCase):
+    def test_validation_rejects_invalid_inputs(self):
+        with self.assertRaisesRegex(ValueError, "tên đăng nhập"):
+            database.quen_mat_khau_nhan_vien("   ", "a@b.com", "0923000004", "123456", "123456")
+
+        with self.assertRaisesRegex(ValueError, "email"):
+            database.quen_mat_khau_nhan_vien("nv_nam", "not-an-email", "0923000004", "123456", "123456")
+
+        with self.assertRaisesRegex(ValueError, "Số điện thoại"):
+            database.quen_mat_khau_nhan_vien("nv_nam", "a@b.com", "12345", "123456", "123456")
+
+        with self.assertRaisesRegex(ValueError, "6 đến 128"):
+            database.quen_mat_khau_nhan_vien("nv_nam", "a@b.com", "0923000004", "12345", "12345")
+
+        with self.assertRaisesRegex(ValueError, "không khớp"):
+            database.quen_mat_khau_nhan_vien("nv_nam", "a@b.com", "0923000004", "123456", "654321")
+
+    @patch.object(database, "APP_DB_PASSWORD", "")
+    def test_missing_service_password_raises_runtime_error(self):
+        with self.assertRaisesRegex(RuntimeError, "APP_DB_PASSWORD"):
+            database.quen_mat_khau_nhan_vien(
+                "nv_nam", "nam@library.local", "0923000004", "newpass1", "newpass1"
+            )
+
+    @patch.object(database, "APP_DB_USER", "library_app")
+    @patch.object(database, "APP_DB_PASSWORD", "dummy_service_pwd")
+    @patch("database.get_connection")
+    def test_business_error_maps_to_value_error(self, mock_get_connection):
+        connection = Mock()
+        cursor = connection.cursor.return_value
+        cursor.execute.side_effect = pyodbc.Error(
+            "42000",
+            "[Microsoft][ODBC Driver 18 for SQL Server][SQL Server]"
+            "Thông tin tên đăng nhập, email hoặc số điện thoại không khớp với hồ sơ nhân viên. (51064) (SQLExecDirectW)",
+        )
+        mock_get_connection.return_value = connection
+
+        with self.assertRaisesRegex(ValueError, "không khớp"):
+            database.quen_mat_khau_nhan_vien(
+                "nv_nam", "wrong@library.local", "0923000004", "newpass1", "newpass1"
+            )
+
+        connection.rollback.assert_called_once()
+        connection.close.assert_called_once()
+
+    @patch.object(database, "APP_DB_USER", "library_app")
+    @patch.object(database, "APP_DB_PASSWORD", "dummy_service_pwd")
+    @patch("database.get_connection")
+    def test_success_executes_procedure_and_commits(self, mock_get_connection):
+        connection = Mock()
+        cursor = connection.cursor.return_value
+        mock_get_connection.return_value = connection
+
+        database.quen_mat_khau_nhan_vien(
+            " nv_nam ", "nam.pham@library.local", "0923000004", "newpass1", "newpass1"
+        )
+
+        mock_get_connection.assert_called_once_with(
+            "library_app",
+            "dummy_service_pwd",
+            server=database.SERVER_NAME,
+            database=database.DATABASE_NAME,
+        )
+        cursor.execute.assert_called_once_with(
+            "EXEC dbo.sp_QuenMatKhauNhanVien @LoginName=?, @Email=?, @DienThoai=?, @NewPassword=?",
+            "nv_nam",
+            "nam.pham@library.local",
+            "0923000004",
+            "newpass1",
+        )
+        connection.commit.assert_called_once()
+        connection.close.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

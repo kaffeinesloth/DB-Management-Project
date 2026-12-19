@@ -822,6 +822,46 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_QuenMatKhauNhanVien
+    @LoginName SYSNAME,
+    @Email VARCHAR(50),
+    @DienThoai VARCHAR(11),
+    @NewPassword NVARCHAR(128)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Sql NVARCHAR(MAX);
+
+    SET @LoginName = NULLIF(LTRIM(RTRIM(@LoginName)), N'');
+    SET @Email = NULLIF(LTRIM(RTRIM(@Email)), '');
+    SET @DienThoai = NULLIF(LTRIM(RTRIM(@DienThoai)), '');
+
+    IF @LoginName IS NULL
+        THROW 51061, N'Tên đăng nhập không được để trống.', 1;
+    IF @Email IS NULL OR @DienThoai IS NULL
+        THROW 51062, N'Vui lòng nhập đầy đủ email và số điện thoại.', 1;
+    IF @NewPassword IS NULL OR LEN(@NewPassword) < 6 OR LEN(@NewPassword) > 128
+        THROW 51063, N'Mật khẩu mới phải có từ 6 đến 128 ký tự.', 1;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM sys.database_principals AS dp
+        JOIN dbo.NHANVIEN AS nv ON dp.name = CONVERT(NVARCHAR(20), nv.MANV)
+        WHERE dp.sid = SUSER_SID(@LoginName)
+          AND dp.type = 'S'
+          AND LOWER(LTRIM(RTRIM(ISNULL(nv.EMAIL, '')))) = LOWER(@Email)
+          AND LTRIM(RTRIM(ISNULL(nv.DIENTHOAI, ''))) = @DienThoai
+    )
+        THROW 51064, N'Thông tin tên đăng nhập, email hoặc số điện thoại không khớp với hồ sơ nhân viên.', 1;
+
+    SET @Sql = N'ALTER LOGIN ' + QUOTENAME(@LoginName)
+             + N' WITH PASSWORD = N' + QUOTENAME(@NewPassword, '''')
+             + N', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;';
+    EXEC sys.sp_executesql @Sql;
+END;
+GO
+
 IF EXISTS (SELECT 1 FROM sys.crypt_properties WHERE major_id = OBJECT_ID(N'dbo.sp_ResetMatKhauNhanVien'))
     DROP SIGNATURE FROM OBJECT::dbo.sp_ResetMatKhauNhanVien BY CERTIFICATE QLTV_AccountAdminCertificate;
 ADD SIGNATURE TO OBJECT::dbo.sp_ResetMatKhauNhanVien
@@ -831,9 +871,15 @@ IF EXISTS (SELECT 1 FROM sys.crypt_properties WHERE major_id = OBJECT_ID(N'dbo.s
     DROP SIGNATURE FROM OBJECT::dbo.sp_DoiNhomQuyenTaiKhoan BY CERTIFICATE QLTV_AccountAdminCertificate;
 ADD SIGNATURE TO OBJECT::dbo.sp_DoiNhomQuyenTaiKhoan
     BY CERTIFICATE QLTV_AccountAdminCertificate WITH PASSWORD = 'QLTV-Cert-2026!';
+
+IF EXISTS (SELECT 1 FROM sys.crypt_properties WHERE major_id = OBJECT_ID(N'dbo.sp_QuenMatKhauNhanVien'))
+    DROP SIGNATURE FROM OBJECT::dbo.sp_QuenMatKhauNhanVien BY CERTIFICATE QLTV_AccountAdminCertificate;
+ADD SIGNATURE TO OBJECT::dbo.sp_QuenMatKhauNhanVien
+    BY CERTIFICATE QLTV_AccountAdminCertificate WITH PASSWORD = 'QLTV-Cert-2026!';
 GO
 
 GRANT EXECUTE ON dbo.sp_DoiMatKhau TO QUANLY, THUTHU;
 GRANT EXECUTE ON dbo.sp_ResetMatKhauNhanVien TO QUANLY;
 GRANT EXECUTE ON dbo.sp_DoiNhomQuyenTaiKhoan TO QUANLY;
+GRANT EXECUTE ON dbo.sp_QuenMatKhauNhanVien TO [library_app_role];
 GO

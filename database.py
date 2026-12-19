@@ -25,6 +25,8 @@ if load_dotenv is not None and _env_path.exists():
 MSSQL_PORT = os.environ.get("MSSQL_PORT", "1433")
 SERVER_NAME = os.environ.get("DB_HOST", f"127.0.0.1,{MSSQL_PORT}")
 DATABASE_NAME = os.environ.get("DB_NAME", "LibraryManagement")
+APP_DB_USER = os.environ.get("APP_DB_USER", "library_app")
+APP_DB_PASSWORD = os.environ.get("APP_DB_PASSWORD", "")
 
 PREFERRED_ODBC_DRIVERS = (
     "ODBC Driver 18 for SQL Server",
@@ -344,6 +346,97 @@ def dang_nhap_he_thong(login_name: str, password: str) -> Dict[str, Any]:
 # Hàm tương thích ngược
 def kiem_tra_dang_nhap(username: str, password: str) -> Dict[str, Any]:
     return dang_nhap_he_thong(username, password)
+
+
+_EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_PHONE_PATTERN = re.compile(r"^[0-9]{10,11}$")
+
+
+def quen_mat_khau_nhan_vien(
+    login_name: str,
+    email: str,
+    dien_thoai: str,
+    new_password: str,
+    confirm_password: str,
+) -> None:
+    """Đặt lại mật khẩu cho tài khoản nhân viên sau khi xác minh danh tính.
+
+    Kết nối bằng tài khoản dịch vụ ứng dụng (`APP_DB_USER`/`APP_DB_PASSWORD`)
+    vốn chỉ được cấp quyền EXECUTE trên `dbo.sp_QuenMatKhauNhanVien`. Toàn bộ
+    việc đối chiếu hồ sơ và thực thi `ALTER LOGIN` diễn ra trên SQL Server.
+    """
+    login_clean = (login_name or "").strip()
+    email_clean = (email or "").strip()
+    phone_clean = (dien_thoai or "").strip()
+
+    if not login_clean:
+        raise ValueError("Vui lòng nhập tên đăng nhập.")
+    if len(login_clean) > 128:
+        raise ValueError("Tên đăng nhập tối đa 128 ký tự.")
+    if not email_clean or len(email_clean) > 50 or not _EMAIL_PATTERN.fullmatch(email_clean):
+        raise ValueError("Vui lòng nhập email hợp lệ (tối đa 50 ký tự).")
+    if not _PHONE_PATTERN.fullmatch(phone_clean):
+        raise ValueError("Số điện thoại phải gồm 10 đến 11 chữ số.")
+    if not new_password or len(new_password) < 6 or len(new_password) > 128:
+        raise ValueError("Mật khẩu mới phải có từ 6 đến 128 ký tự.")
+    if new_password != confirm_password:
+        raise ValueError("Xác nhận mật khẩu mới không khớp.")
+
+    if not APP_DB_USER or not APP_DB_PASSWORD:
+        raise RuntimeError(
+            "Chưa cấu hình APP_DB_PASSWORD trong tệp .env để sử dụng chức năng quên mật khẩu."
+        )
+
+    candidate_servers = list(dict.fromkeys([
+        (SERVER_NAME, DATABASE_NAME),
+        ("localhost,1433", "LibraryManagement"),
+        ("localhost,14333", "LibraryManagement"),
+        (r"localhost\SQLEXPRESS", "LibraryManagement"),
+        (r"localhost\SQLEXPRESS", "QLTV"),
+    ]))
+
+    conn = None
+    last_error: Optional[BaseException] = None
+    for srv, db in candidate_servers:
+        try:
+            conn = get_connection(APP_DB_USER, APP_DB_PASSWORD, server=srv, database=db)
+            break
+        except pyodbc.Error as err:
+            if _is_login_error(err):
+                raise RuntimeError(
+                    "Không thể xác thực tài khoản dịch vụ ứng dụng (APP_DB_USER/APP_DB_PASSWORD)."
+                ) from err
+            last_error = err
+
+    if conn is None:
+        raise RuntimeError(
+            f"Không thể kết nối đến SQL Server ({SERVER_NAME}). "
+            "Vui lòng đảm bảo dịch vụ SQL Server đang hoạt động!"
+        ) from last_error
+
+    try:
+        cursor = conn.cursor()
+        try:
+            cursor.execute(
+                "EXEC dbo.sp_QuenMatKhauNhanVien "
+                "@LoginName=?, @Email=?, @DienThoai=?, @NewPassword=?",
+                login_clean,
+                email_clean,
+                phone_clean,
+                new_password,
+            )
+            conn.commit()
+        except pyodbc.Error as err:
+            conn.rollback()
+            if is_business_error(err):
+                raise ValueError(server_message(err)) from None
+            msg = friendly_message(err, entity="tài khoản")
+            raise RuntimeError(msg or "Không thể đặt lại mật khẩu. Vui lòng thử lại sau.") from err
+    finally:
+        try:
+            conn.close()
+        except pyodbc.Error:
+            pass
 
 
 # ---------------------------------------------------------------------------
